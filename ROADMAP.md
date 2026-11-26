@@ -20,8 +20,10 @@ está disponible en Hex y HexDocs. La verificación en una app Phoenix nueva
 cubrió la instalación, la migración y el runtime incluido en Hex.
 [Verificación de la fase 6](docs/progress/6-public-registry.md).
 
-La versión del checkout ya es `0.1.0-rc.2`. Su publicación en Hex sigue
-pendiente. [Notas de la candidata](CHANGELOG.md#010-rc2).
+`0.1.0-rc.2` está disponible en Hex y HexDocs. Se verificó la firma del
+archivo público de Hex contra el workflow y el commit de la publicación.
+[Notas de la candidata](CHANGELOG.md#010-rc2) ·
+[Evidencia de procedencia](docs/progress/7-hex-release-policy.md#verified-public-release).
 
 Hex es el único canal de publicación del roadmap. `live_lift` incluye el
 runtime JavaScript que Mix integra en el build de assets de Phoenix.
@@ -786,9 +788,10 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   deprecaciones. Una herramienta prepara el changelog para la versión de
   Mix y CI valida y muestra esas notas antes de publicar.
   [Evidencia de preparación](docs/progress/7-hex-release-policy.md).
-- **En curso:** CI atestigua el SHA-256 del paquete que Hex recibe para
-  aprobación. Falta verificar la firma contra el archivo de una nueva
-  publicación pública. [Evidencia](docs/progress/7-hex-release-policy.md).
+- **Verificado:** `0.1.0-rc.2` pasó CI y Hex publicó el mismo archivo que
+  GitHub Actions atestiguó. La verificación validó el hash, la firma, el
+  workflow, la rama y el commit de origen.
+  [Evidencia de firma](docs/progress/7-hex-release-policy.md#verified-public-release).
 - **Verificado:** El caso de 100 componentes comprueba todos los valores y
   revisiones en Chromium, Firefox y WebKit. El benchmark de Chromium mide
   ambas variantes con cargas intercaladas y espera al montaje.

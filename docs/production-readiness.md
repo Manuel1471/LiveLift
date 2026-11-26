@@ -93,8 +93,9 @@ LiveLift disabled for the demo.
 | Independent review | Record a security audit or a cross-review against the release candidate and resolve its findings. |
 | Documentation for LiveView developers | Have developers install and reverse an opt-in using the published guide. Record unclear steps and their corrections. |
 
-Phase 7 also tracks signed publication of a hosted Hex artifact,
-manual assistive technology testing, and the remaining HEEx fuzzing.
+The Phase 7 provenance check passed for the public `0.1.0-rc.2` Hex archive.
+Manual assistive technology testing and the remaining HEEx fuzzing are open.
+[Release verification](https://github.com/Manuel1471/LiveLift/blob/main/docs/progress/7-hex-release-policy.md#verified-public-release).
 The [release policy](https://github.com/Manuel1471/LiveLift/blob/main/docs/release.md)
 covers versioning, deprecations, and the public verification commands.
 

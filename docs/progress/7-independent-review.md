@@ -232,8 +232,7 @@ save, and both emergency switches in Chromium, Firefox, and WebKit.
 
 ## Release verification
 
-The package dry run covers the packaging and documentation checks. The
-signed public release gate requires a new GitHub run that stages a package,
-signs the staged checksum, and completes approval on Hex. Follow
-`docs/release.md` to verify the signed checksum from the downloaded
-public tarball.
+The package dry run covers packaging and documentation checks for the
+local review baseline. The public `0.1.0-rc.2` archive separately passed
+cryptographic provenance verification. See the
+[public release evidence](7-hex-release-policy.md#verified-public-release).
