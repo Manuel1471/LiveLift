@@ -1163,8 +1163,7 @@ defmodule LiveLift.Template do
       raise ArgumentError, "#{name} requires a scalar value"
     end
 
-    value =
-      if name == "class" and is_list(value), do: native_class_value(expr, value), else: value
+    value = if name == "class", do: native_class_value(expr, value), else: value
 
     Phoenix.HTML.attributes_escape([{String.to_atom(name), value}])
     |> Phoenix.HTML.safe_to_string()
@@ -1184,7 +1183,7 @@ defmodule LiveLift.Template do
     " data-live-lift-params=\"#{payload}\""
   end
 
-  defp native_class_value(%{type: "list", items: items}, values) do
+  defp native_class_value(%{type: "list", items: items}, values) when is_list(values) do
     count =
       Enum.take_while(items, &match?(%{type: "literal", value: value} when is_binary(value), &1))
       |> length()
@@ -1198,7 +1197,9 @@ defmodule LiveLift.Template do
     end
   end
 
-  defp native_class_value(_expr, values), do: class_list_value(values)
+  defp native_class_value(_expr, values) when is_list(values), do: class_list_value(values)
+  defp native_class_value(_expr, value) when is_nil(value) or is_boolean(value), do: ""
+  defp native_class_value(_expr, value), do: value
 
   defp class_list_value(values) do
     values |> class_tokens() |> Enum.join(" ")

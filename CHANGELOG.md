@@ -10,6 +10,8 @@
   default value unchanged.
 - Match Phoenix's initial render for dynamic line breaks in `pre` and
   `textarea`, including when an empty binding comes before the line break.
+- Preserve Phoenix's empty `class` attribute when a native HEEx class
+  binding evaluates to `nil`, `false`, or `true`.
 
 ## 0.1.0-rc.2
 

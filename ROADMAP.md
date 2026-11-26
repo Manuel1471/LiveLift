@@ -726,6 +726,10 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   `pre` y `textarea` coinciden en los tres navegadores al montar y al
   actualizar el estado. Las vistas afectadas incluyen su propio helper.
   [Spike reproducible](docs/preformatted-text-spike.md#dynamic-line-breaks).
+- **Verificado:** Las expresiones nativas de clase conservan `class=""`
+  para `nil`, `false` y `true`, igual que Phoenix. Las transiciones
+  entre escalares y listas coinciden en los tres navegadores.
+  [Prueba de paridad](docs/progress/7-heex-fuzzing.md#empty-native-class-attributes).
 - **Verificado:** El `textarea` conserva valor editado, foco y selección
   cuando el valor por defecto sigue igual. Un cambio real del valor se
   aplica al control. [Pruebas de edición](docs/preformatted-text-spike.md#textarea-edits-and-state-transitions).

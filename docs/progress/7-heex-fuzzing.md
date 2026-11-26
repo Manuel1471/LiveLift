@@ -105,6 +105,33 @@ also passed with the fallback forced and in a temporary checkout pinned
 to LiveView 1.2.0. The deployed-asset run for JS commands and form drafts
 passed 21 checks across Chromium, Firefox, and WebKit.
 
+## Empty native class attributes
+
+The Linux ARM64 compatibility run of `299c2d9` with Elixir 1.18.4,
+OTP 27 and Node 22.23.5 exposed a difference on LiveView 1.2.15.
+The Phoenix render had `class=""` where the LiveLift hook removed the
+attribute. A minimal HEEx probe on macOS reproduced Phoenix's result
+with both LiveView 1.2.0 and 1.2.15. The difference is observable to
+CSS and DOM queries using `[class]`.
+
+The regression renders a native `class={@classes}` binding in Phoenix,
+LiveLift's Elixir renderer, and the JavaScript hook. It verifies the
+initial class and seven transitions through nil, booleans, strings,
+and lists. The neighboring `title` binding still disappears when nil.
+The Elixir and browser renderers now preserve the empty class attribute.
+
+```sh
+mix test test/live_lift/template_property_parity_test.exs
+LIVE_LIFT_FORCE_TEMPLATE_FALLBACK=1 mix test test/live_lift/template_property_parity_test.exs
+```
+
+On 2026-11-26, Chromium 158.0.8127.18, Firefox 159.0, and WebKit 27.2
+matched the Phoenix HTML in eight comparisons each on Apple M4. The
+browser probe compared `getAttribute("class")`, `matches("[class]")`,
+and the neighboring title's presence after each render. The shared
+hook measured 8,192 gzip bytes with esbuild 0.25.4. This covers scalar
+class bindings and their transitions with list values.
+
 ## Attribute syntax and diagnostics
 
 The lexer probe found that the fallback accepted unquoted attribute values,

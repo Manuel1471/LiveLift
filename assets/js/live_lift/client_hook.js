@@ -156,8 +156,7 @@ function display(value) {
 
 function classValue(value) {
   if (Array.isArray(value)) return classTokens(value).join(" ");
-  if (value === null || value === false) return null;
-  return display(value);
+  return value === false ? "" : display(value);
 }
 
 function classTokens(value) {

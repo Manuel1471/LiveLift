@@ -461,6 +461,36 @@ defmodule LiveLift.TemplatePropertyParityTest do
     assert_dom_parity(cases, updates: 576, phoenix_renders: 1_152)
   end
 
+  test "native class bindings preserve an empty attribute like Phoenix HEEx" do
+    source = ~S(<p class={@classes} title={@title}>Status</p>)
+    module = Module.concat(__MODULE__, "ClassOracle")
+
+    Module.create(
+      module,
+      quote do
+        use Phoenix.Component
+
+        def render(var!(assigns)), do: sigil_H(unquote({:<<>>, [], [source]}), [])
+      end,
+      Macro.Env.location(__ENV__)
+    )
+
+    tree = Template.compile_liveview(source, "class_oracle.ex", [])
+    initial = independent_render(tree, %{classes: "ready", title: "Now"}, module)
+
+    updates =
+      Enum.map([nil, false, true, "", [], ["next", false], "ready"], fn classes ->
+        independent_render(tree, %{classes: classes, title: nil}, module)
+      end)
+
+    for render <- [initial | updates], do: assert(render.html == render.phoenixHTML)
+
+    assert_dom_parity([Map.merge(initial, %{tree: tree, updates: updates})],
+      updates: 7,
+      phoenix_renders: 8
+    )
+  end
+
   defp independent_render(tree, state, module) do
     phoenix_html =
       state |> module.render() |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
