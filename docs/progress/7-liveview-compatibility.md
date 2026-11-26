@@ -35,6 +35,34 @@ browser tests for event measurement, split asset loading and local
 actions using deployed assets. The local Igniter and asset packaging
 regression checks also passed.
 
+### Both parsers on both pinned releases
+
+On 2026-11-26, clean extractions of `b5617af` ran the full library suite
+with both parser paths against each pinned release. Both paths passed 175
+tests on 1.2.0 and 175 on 1.2.15. The run used Elixir 1.20.2 and OTP 29.0.3
+on Apple M4. The compatibility workflow now runs both parser passes for
+each pin on Elixir 1.18 and OTP 27.
+
+The generated multiline registry matched Phoenix in all 17 initial
+cases and 40 updates per browser on both pinned LiveView releases. The
+textarea edit checks passed in Chromium 158, Firefox 159, and WebKit 27.2.
+The compatibility workflow now repeats these browser checks on each pin.
+The 1.2.0 consumer also passed adoption and reversal with the fallback
+forced and with deployed assets in all three browsers.
+
+From a disposable extraction, remove the copied lockfile and run with an
+exact LiveView requirement. Repeat with `1.2.15`:
+
+```sh
+export LIVE_LIFT_LIVE_VIEW_VERSION='== 1.2.0'
+mix deps.get
+npm ci --prefix bench
+mix test
+LIVE_LIFT_FORCE_TEMPLATE_FALLBACK=1 mix test
+mix compile
+node bench/preformatted_text_spike.mjs --verify
+```
+
 ## Weekly upstream check
 
 The `LiveView main advisory` workflow runs Mondays at 14:37 UTC and can

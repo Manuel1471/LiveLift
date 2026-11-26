@@ -870,6 +870,10 @@ durante el ciclo de LiveView. Las suites verifican los puntos de entrada de
 Elixir, Mix y JavaScript y los tipos publicados. El ciclo y los demás
 criterios siguen abiertos.
 
+La [medición inicial del ciclo](docs/progress/1.0-api-baseline.md#liveview-release-cycle-evidence)
+registra la versión pública de LiveView y los resultados con ambos parsers
+en `1.2.0` y `1.2.15`.
+
 La [prueba de reversión](docs/progress/1.0-api-baseline.md#reversing-a-documented-opt-in)
 aplica y deshace el diff de la guía en una app Phoenix nueva. El contador
 vuelve al servidor y la segunda vista permanece habilitada.

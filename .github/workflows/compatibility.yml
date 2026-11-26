@@ -23,7 +23,12 @@ jobs:
           node-version: "22"
       - run: npm ci --prefix bench
       - run: rm mix.lock && mix deps.get
-      - run: mix test
+      - name: Run the library suite with the LiveView parser
+        run: mix test
+      - name: Run the library suite with the fallback parser
+        run: mix test
+        env:
+          LIVE_LIFT_FORCE_TEMPLATE_FALLBACK: '1'
       - name: Compare parser outcomes on demo templates
         run: mix run bench/compare_template_parsers.exs demo examples/demo/lib
       - run: node --test assets/js/live_lift/client_hook.test.js
@@ -32,6 +37,8 @@ jobs:
       - name: Install browsers
         run: npx playwright install chromium firefox webkit --with-deps
         working-directory: bench
+      - name: Verify multiline parity and textarea editing on the pinned release
+        run: node bench/preformatted_text_spike.mjs --verify
       - name: Verify the pinned LiveView in a fresh Phoenix app
         env:
           LIVE_LIFT_CONSUMER_BROWSER_PORT: '4047'
