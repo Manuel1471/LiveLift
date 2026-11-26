@@ -859,7 +859,9 @@ fija `a37dfbe` como referencia, documenta los límites de confianza y permite
 recrear el paquete local para la revisión. Dos extracciones limpias
 produjeron el mismo paquete y verificaron el SHA-256. La preparación
 también confirmó que los fixtures de cambiosets usan versiones corregidas
-de Ecto y LiveView.
+de Ecto y LiveView. La extracción pasó 294 pruebas en los tres navegadores
+y 12 pruebas adicionales con assets de producción. La revisión
+independiente sigue pendiente.
 
 ## Criterios para 1.0
 

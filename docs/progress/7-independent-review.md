@@ -263,6 +263,13 @@ server acknowledgment, and removing the counter opt-in while the other
 registered view still passed parity. The browser checks passed in all three
 engines.
 
+The full Playwright run passed 294 checks in Chromium, Firefox, and
+WebKit with zero failures. The 33 skipped cases require benchmark or
+profiling opt-ins. A separate run with deployed assets passed 12 keyboard,
+focus, and list-retention checks across the three browsers, with three
+opt-in benchmark cases skipped. That run used port 4054 while the full
+suite ran on port 4031.
+
 The pinned public corpus also passed from the extracted source. Both
 parsers produced matching trees for 158 templates and matching first
 diagnostic codes for 2,649 rejections. The public audit uses source files
@@ -270,7 +277,8 @@ as fixtures. It does not execute or deploy the fixture applications.
 
 ## Release verification
 
-The package dry run covers packaging and documentation checks for the
-local review baseline. The public `0.1.0-rc.2` archive separately passed
+The package and documentation dry run passed from the second extraction.
+Hex reported an expired local authentication session and continued without
+credentials. The public `0.1.0-rc.2` archive separately passed
 cryptographic provenance verification. See the
 [public release evidence](7-hex-release-policy.md#verified-public-release).
