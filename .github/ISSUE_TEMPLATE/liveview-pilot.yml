@@ -1,0 +1,48 @@
+name: LiveLift adoption pilot
+description: Share results from trying one LiveLift interaction in an existing Phoenix app.
+title: "[Pilot] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use the [pilot instructions](https://github.com/Manuel1471/LiveLift/blob/main/docs/production-readiness.md#pilot-evidence).
+        This issue is public. Share aggregate results and omit private app details, user identifiers, event parameters, state and private logs.
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Where the opt-in ran
+      options:
+        - Local development
+        - Staging
+        - Production
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: App and interaction
+      description: Include LiveLift, LiveView, Elixir and OTP versions, the interaction, the event mode, and the rollout scope and window.
+      placeholder: "A list filter in a LiveComponent using @client :local, enabled for one internal team for two days."
+    validations:
+      required: true
+  - type: textarea
+    id: comparison
+    attributes:
+      label: Server-only and opt-in measurements
+      description: Include browser and network profile, sample counts, median and p95 DOM timings in milliseconds, server confirmations when applicable, completed server events, and errors with their denominator. Mention any metrics you could not collect.
+    validations:
+      required: false
+  - type: textarea
+    id: reconciliation
+    attributes:
+      label: Reconnect and rollback
+      description: Describe the expected and observed state after reconnect, the server action checked after disabling the opt-in, and any rollback during the pilot.
+    validations:
+      required: false
+  - type: textarea
+    id: integration
+    attributes:
+      label: Installation and guide feedback
+      description: Include time spent integrating, the first unclear step, and what helped. If you reverted the documented opt-in, describe what happened.
+    validations:
+      required: true

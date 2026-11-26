@@ -895,7 +895,10 @@ vuelve al servidor y la segunda vista permanece habilitada.
 
 La [guía de operación](docs/production-readiness.md#acceptance-for-10)
 detalla la evidencia que falta registrar para cada criterio y para las dos
-apps piloto. La [guía de publicación](docs/release.md) prepara y verifica
+apps piloto. El [procedimiento del piloto](docs/production-readiness.md#pilot-evidence)
+define qué medir en ambos modos y cómo registrar resultados y dudas de
+instalación. Los dos despliegues siguen pendientes.
+La [guía de publicación](docs/release.md) prepara y verifica
 una candidata en Hex con la versión de Mix, las notas y los ejemplos de
 instalación sincronizados. CI audita los lockfiles de la biblioteca y el demo.
 

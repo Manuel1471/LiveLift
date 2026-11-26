@@ -102,12 +102,34 @@ covers versioning, deprecations, and the public verification commands.
 
 ### Pilot evidence
 
-Record the LiveLift and LiveView versions and the component being tried.
-Start from a server-only baseline. Compare interaction latency, error rates,
-and event volume under comparable traffic. Exercise reconnects and roll back
-to server-only mode using the published [switches](native-livecomponent.md#server-only-mode).
-Record the observation window, the scope of the deployment, and any rollback
-or unexpected reconciliation. Keep event parameters and state out of reports.
+1. **Choose one existing interaction.** Follow the
+   [guide for an existing app](phoenix-integration.md#adopt-livelift-in-an-existing-phoenix-app).
+   Record the LiveLift, LiveView, Elixir and OTP versions, the event mode,
+   time spent integrating, and any step that needed extra help. Describe
+   the interaction in a few words, such as “filter a list” or “edit a row.”
+2. **Measure the server-only baseline and the opt-in.** Keep the browser,
+   network profile and interaction comparable. Record the observation
+   window and sample count per mode. For each, report median and p95
+   time from input to visible DOM update in milliseconds. For an
+   optimistic handler, also record time to server confirmation separately.
+   Report completed server events per sampled interaction and errors with
+   their denominator. Use the same Phoenix telemetry spans in both modes
+   for a comparable measure of server work.
+   [Telemetry and browser measurement](telemetry.md#baseline-before-migration).
+3. **Exercise reconnect and rollback.** In staging, interrupt the connection
+   during an edit and check the final visible state after reconnect.
+   Disable the opt-in with the
+   [server-only switch](native-livecomponent.md#server-only-mode) and verify
+   an existing server action still saves. Record the expected and
+   observed behavior. If the opted-in interaction runs in production,
+   record the deployment scope and window, and whether rollback was
+   needed there.
+4. **Send a redacted summary.** Use the
+   [pilot report form](https://github.com/Manuel1471/LiveLift/issues/new?template=liveview-pilot.yml)
+   with aggregate timings and counts. Keep event parameters, state, user
+   identifiers and private logs out of the report. Staging reports help
+   improve the integration. The 1.0 gate requires deployments in two
+   independent production apps.
 
 The [roadmap](https://github.com/Manuel1471/LiveLift/blob/main/ROADMAP.md) tracks the gates in order.
 
