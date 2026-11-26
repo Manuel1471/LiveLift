@@ -758,6 +758,10 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   verifica migración, paridad y confirmación de LiveView en tres
   navegadores. Se actualizaron los lockfiles tras auditar con Hex.
   [Evidencia de compatibilidad](docs/progress/7-liveview-compatibility.md).
+- **Verificado localmente:** La matriz con Elixir 1.18 y OTP 27 pasó
+  en Linux ARM64 y en Linux x86-64 emulado para ambos pines de LiveView
+  y ambos parsers.
+  [Ejecución en x86-64](docs/progress/7-liveview-compatibility.md#linux-x86-64-compatibility).
 - **Verificado en GitHub Actions tras un push:** El carril de LiveView `main`
   registró la revisión upstream y pasó ambos parsers y el spike de API.
   La primera ejecución programada sigue pendiente.

@@ -69,14 +69,55 @@ On 2026-11-26, the clean source at `84ef091` passed 176 library tests
 with each parser on LiveView 1.2.0 and 1.2.15. Each run also passed the
 demo parser comparison, the LiveView API spike and 35 Node tests.
 These runs used Linux ARM64, Elixir 1.18.4, OTP 27 and Node 22.23.5.
-They repeat the library and parser steps above. An emulated x86-64
-container stopped while loading the MIME dependency project, before
-running the tests. The ARM64 run establishes no result for that target.
+They repeat the library and parser steps above.
 
 On macOS with deployed assets, Chromium, Firefox and WebKit passed nine
 checks covering native class commands, server/browser DOM equivalence and
 form updates. The demo passed nine Elixir tests and 57 handler parity
 cases. [Class binding regression and browser comparison](7-heex-fuzzing.md#empty-native-class-attributes).
+
+### Linux x86-64 compatibility
+
+On 2026-11-26, a clean Git archive of `473c37f` passed 176 library tests
+with each parser on LiveView 1.2.0 and 1.2.15. Both pins also passed the
+format check, the demo parser comparison, the four LiveView API spike
+checks and 35 Node tests.
+
+The first emulated x86-64 attempt stopped while Mix loaded the MIME
+dependency project. The successful runs used Docker's `linux/amd64`
+platform, Elixir 1.18.4, OTP 27 (ERTS 15.2.7.14), Node 22.23.5 and
+`ERL_FLAGS='+S 2:2 +JMsingle true'` in the container. These are local
+emulated results. GitHub Actions provides the hosted compatibility run.
+
+In a disposable extraction with the versions above, repeat the commands
+below for `1.2.0` and `1.2.15`. Set the emulator flags before running Mix.
+
+```sh
+export ERL_FLAGS='+S 2:2 +JMsingle true'
+export LIVE_LIFT_LIVE_VIEW_VERSION='== 1.2.15'
+mix local.hex --force
+npm ci --prefix bench
+rm mix.lock
+mix deps.get
+mix format --check-formatted
+mix test
+LIVE_LIFT_FORCE_TEMPLATE_FALLBACK=1 mix test
+mix run bench/compare_template_parsers.exs demo examples/demo/lib
+mix run spikes/liveview_api.exs
+npm test --prefix assets
+```
+
+A fresh Phoenix 1.8.16 app in the same environment installed the local
+Hex package through Igniter on LiveView 1.2.15. It passed installer
+idempotence, the documented migration and reversal, four handler parity
+cases, both asset builds, split source maps, and strict TypeScript.
+The x86-64 run covered the build and server checks. Browser results for
+the compatibility workflow are recorded in [Local verification](#local-verification).
+
+```sh
+mix archive.install hex phx_new 1.8.16 --force
+LIVE_LIFT_INTEGRATION_IGNITER=1 sh test/integration/phoenix_consumer.sh
+```
 
 ## Weekly upstream check
 
