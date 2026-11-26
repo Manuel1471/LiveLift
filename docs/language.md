@@ -42,6 +42,9 @@ use supported client expressions. One-argument callbacks stay on the server.
 The native template path also accepts expression attributes for `class`,
 `title`, `aria-label`, `value`, and `id`; class lists can use `&&` for conditional
 entries. `nil` and `false` scalar attributes are omitted, as in HEEx.
+The client renderer follows the browser's rule for one literal line break
+immediately after the opening `pre` or `textarea` tag. A leading line break
+supplied by a binding can still differ from the initial Phoenix HTML.
 Ordinary HTML attribute names start with an ASCII letter or underscore
 and continue with letters, digits, underscores, colons, dots, or dashes.
 Duplicate names are rejected without regard to ASCII case, including names

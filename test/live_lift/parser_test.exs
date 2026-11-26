@@ -210,6 +210,21 @@ defmodule LiveLift.ParserTest do
     assert [%{attrs: [%{name: "x-on:click"}, %{name: "data-item"}]}] = tree
   end
 
+  test "pre and textarea omit exactly one literal leading line break from the client tree" do
+    for tag <- ~w(pre textarea),
+        {prefix, rest} <- [{"\n", "\n"}, {"\r", ""}, {"\r\n", "\n"}] do
+      body = rest <> "first &amp; second"
+      source = "<#{tag}>#{prefix}#{body}</#{tag}>"
+      assert [tree, tree] = compile_variants(source)
+      assert [%{children: [%{type: "text", value: ^body}]}] = tree
+      assert tree |> Template.render_server(%{}) |> Phoenix.HTML.safe_to_string() == source
+    end
+
+    source = "<pre><!-- comment -->\nfirst</pre>"
+    assert [tree, tree] = compile_variants(source)
+    assert [%{children: [%{type: "text", value: "<!-- comment -->\nfirst"}]}] = tree
+  end
+
   test "fallback compiles and renders the same supported templates" do
     cases = [
       {~s(<button $click="inc">Go</button><output>{@count}</output>), :legacy, %{count: 4}},

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- Match the browser's handling of a literal leading line break in `pre`
+  and `textarea`.
+
 ## 0.1.0-rc.2
 
 ### Added

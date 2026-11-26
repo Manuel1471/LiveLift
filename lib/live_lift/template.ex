@@ -650,7 +650,7 @@ defmodule LiveLift.Template do
       type: "element",
       tag: tag,
       attrs: parsed_attrs,
-      children: Enum.map(children, &convert_node(&1, file)),
+      children: children |> Enum.map(&convert_node(&1, file)) |> literal_leading_line_break(tag),
       void: tag in @void_tags,
       line: meta.line,
       for: loop,
@@ -659,6 +659,19 @@ defmodule LiveLift.Template do
       node_id: if(condition || loop, do: "#{meta.line}:#{meta.column}", else: nil)
     }
   end
+
+  defp literal_leading_line_break([%{type: "text", value: value} = text | rest], tag)
+       when tag in ~w(pre textarea) do
+    case Regex.run(~r/\A(\r\n?|\n)(.*)\z/s, value, capture: :all_but_first) do
+      [line_break, remaining] ->
+        [Map.put(%{text | value: remaining}, :html_line_break, line_break) | rest]
+
+      nil ->
+        [text | rest]
+    end
+  end
+
+  defp literal_leading_line_break(children, _tag), do: children
 
   defp validate_local_prop_name!(name, file, line) do
     unless Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*[?!]?\z/, name) and
@@ -1033,7 +1046,7 @@ defmodule LiveLift.Template do
   defp render_nodes(nodes, scope, stack),
     do: Enum.map_join(nodes, "", &render_node(&1, scope, stack))
 
-  defp render_node(%{type: "text", value: value}, _scope, _stack), do: value
+  defp render_node(%{type: "text"} = text, _scope, _stack), do: render_static_text(text)
 
   defp render_node(%{type: "component", module: name, props: props}, scope, stack) do
     module = Module.concat(String.split(name, "."))
@@ -1122,10 +1135,13 @@ defmodule LiveLift.Template do
     end
   end
 
-  defp render_textarea_child(%{type: "text", value: value}, _scope), do: value
+  defp render_textarea_child(%{type: "text"} = text, _scope), do: render_static_text(text)
 
   defp render_textarea_child(%{type: "binding", expr: expr}, scope),
     do: expr |> Expression.eval(scope) |> display_value() |> escape()
+
+  defp render_static_text(%{html_line_break: line_break, value: value}), do: line_break <> value
+  defp render_static_text(%{value: value}), do: value
 
   defp render_attr(%{name: "data-live-lift-show", value: value}, _scope),
     do: " data-live-lift-show=\"#{value}\""

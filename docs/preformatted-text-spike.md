@@ -48,3 +48,19 @@ Measure the eventual fix against the shared runtime limit, currently
 8,192 gzip bytes. The probe covers initial contents and a full client
 render. A fix also needs state transitions and a textarea with user edits
 to verify reconciliation.
+
+## Literal line breaks
+
+The compiler now omits one literal LF, CRLF, or CR from the client tree
+when it immediately follows the opening tag. The Elixir renderer retains
+that line break in the HTML it sends to the browser. A preceding HTML
+comment keeps the line break intact. A second authored line break remains
+visible.
+
+On 2026-11-25, the expanded probe matched nine of eleven cases in each
+engine. All literal cases passed, including a lone CR and two consecutive
+line breaks. The two bindings with a leading LF and interior CRLF still
+differ. The shared runtime remains at 8,192 gzip bytes. The library passed
+173 tests with each parser on LiveView 1.2.15 and all 15 parser tests on
+LiveView 1.2.0. The demo passed nine tests, 57 handler parity cases, and
+both asset builds.

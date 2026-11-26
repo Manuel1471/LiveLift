@@ -5,11 +5,13 @@ alias Phoenix.LiveView.TagEngine.Parser, as: LiveViewParser
 cases = [
   {"pre", "literal LF", "\nfirst\nsecond", ""},
   {"pre", "literal CRLF", "\r\nfirst\r\nsecond", ""},
+  {"pre", "two literal line breaks", "\r\n\nfirst", ""},
   {"pre", "leading comment", "<!-- note -->\nfirst", ""},
   {"pre", "binding LF and CRLF", "{@value}", "\nfirst\r\nsecond"},
   {"pre", "binding without a leading newline", "{@value}", "first\nsecond"},
   {"textarea", "literal LF", "\nfirst\nsecond", ""},
   {"textarea", "literal CRLF", "\r\nfirst\r\nsecond", ""},
+  {"textarea", "literal CR", "\rfirst\rsecond", ""},
   {"textarea", "binding LF and CRLF", "{@value}", "\nfirst\r\nsecond"},
   {"textarea", "binding without a leading newline", "{@value}", "first\nsecond"}
 ]
