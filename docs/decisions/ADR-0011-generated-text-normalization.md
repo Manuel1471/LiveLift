@@ -22,3 +22,10 @@ dirty-value handling continues to compare the normal rendered defaults.
 A formatter in the shared runtime would charge every app for this path.
 The generated registry instead charges only builds containing the affected
 templates. Literal line breaks continue to be handled by the compiler.
+
+The renderer uses the same optional call for implicit table sections.
+The table formatter operates on the detached table and its keyed-row
+placeholders before reconciliation. A section is created only when a
+direct row renders. This preserves the browser's empty-table shape and
+keeps normal row reconciliation inside the existing section.
+[Table spike and browser checks](../implicit-table-body-spike.md).

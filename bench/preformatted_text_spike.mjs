@@ -21,9 +21,16 @@ for (const engine of [chromium, firefox, webkit]) {
       const root = document.querySelector("main");
       const parser = new DOMParser();
       const parse = (html) => parser.parseFromString(html, "text/html").body.firstElementChild;
-      return fixtures.map(({name, tag, module, state, html, updates}) => {
+      const tableShape = (element) => [
+        element.localName,
+        element.id,
+        element.getAttribute("value"),
+        element.childElementCount ? [...element.children].map(tableShape) : element.textContent,
+      ];
+      return fixtures.map(({name, tag, check_row_edit, module, state, html, updates}) => {
         root.replaceChildren(document.importNode(parse(html), true));
         const text = (element) => {
+          if (tag === "table") return tableShape(element);
           return tag === "textarea"
             ? {defaultValue: element.defaultValue, value: element.value}
             : element.textContent;
@@ -40,9 +47,23 @@ for (const engine of [chromium, firefox, webkit]) {
           const rendered = text(root.firstElementChild);
           const changes = [];
           let previous = state;
+          let rowEdit;
+          const editedInput = check_row_edit ? root.querySelector("#one input") : null;
+          if (editedInput) {
+            editedInput.focus();
+            editedInput.value = "Edited locally";
+            editedInput.setSelectionRange(2, 5);
+          }
           for (const update of updates) {
             hook.render(update.state, previous);
             changes.push({initial: text(parse(update.html)), rendered: text(root.firstElementChild)});
+            if (editedInput && changes.length === 1) {
+              rowEdit = {
+                value: root.querySelector("#one input")?.value,
+                focused: document.activeElement === editedInput,
+                selection: [editedInput.selectionStart, editedInput.selectionEnd],
+              };
+            }
             previous = update.state;
           }
           let edit;
@@ -64,7 +85,7 @@ for (const engine of [chromium, firefox, webkit]) {
               authoritative = {initial: text(parse(update.html)), rendered: text(root.firstElementChild)};
             }
           }
-          return {name, initial, rendered, changes, edit, authoritative};
+          return {name, initial, rendered, changes, edit, authoritative, rowEdit};
         } finally {
           hook.destroyed();
         }
@@ -79,12 +100,16 @@ for (const engine of [chromium, firefox, webkit]) {
     }));
     const authoritativeMismatches = results.filter(({authoritative}) => authoritative &&
       !isDeepStrictEqual(authoritative.initial, authoritative.rendered));
+    const rowEditMismatches = results.filter(({rowEdit}) => rowEdit && !isDeepStrictEqual(rowEdit, {
+      value: "Edited locally", focused: true, selection: [2, 5],
+    }));
     console.log(`${engine.name()} ${browser.version()}: ${mismatches.length}/${results.length} initial, ${changedMismatches.length}/${changes.length} updated, ${editMismatches.length}/${edits.length} edited differ`);
     for (const {name, initial, rendered} of mismatches) console.log(JSON.stringify({name, initial, rendered}));
     for (const mismatch of changedMismatches) console.log(JSON.stringify(mismatch));
     for (const {name, edit} of editMismatches) console.log(JSON.stringify({name, edit}));
     for (const {name, authoritative} of authoritativeMismatches) console.log(JSON.stringify({name, authoritative}));
-    if (verify && (mismatches.length || changedMismatches.length || editMismatches.length || authoritativeMismatches.length)) {
+    for (const {name, rowEdit} of rowEditMismatches) console.log(JSON.stringify({name, rowEdit}));
+    if (verify && (mismatches.length || changedMismatches.length || editMismatches.length || authoritativeMismatches.length || rowEditMismatches.length)) {
       process.exitCode = 1;
     }
   } finally {

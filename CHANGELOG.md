@@ -12,6 +12,8 @@
   `textarea`, including when an empty binding comes before the line break.
 - Preserve Phoenix's empty `class` attribute when a native HEEx class
   binding evaluates to `nil`, `false`, or `true`.
+- Match the browser-generated `tbody` when a native HEEx table contains
+  direct rows, including when keyed rows move or a list becomes empty.
 
 ## 0.1.0-rc.2
 

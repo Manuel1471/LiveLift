@@ -57,6 +57,10 @@ LiveLift omit these comments from the rendered markup.
 Native `:for` uses the repeated element's `id={item.id}` as its stable key.
 The ID must read a field of the loop item and evaluate to a unique string or
 safe integer. Lists without a stable item ID remain server only.
+Use an explicit `tbody` to define separate row groups. A table with direct
+`tr` children gets the implicit `tbody` the browser would create from
+Phoenix's initial HTML. The implicit section disappears when no direct
+rows are rendered.
 Native `~H` may call a local function component (`<.badge label={@label} />`)
 defined in the same LiveComponent with one literal `~H` body and explicit
 props. Named props may end in `?` or `!`, as in `invalid?={@invalid}` in

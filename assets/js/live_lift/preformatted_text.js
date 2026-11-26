@@ -4,7 +4,7 @@ function __liveLiftPrepareText(nodes) {
     if ((node.tag === "pre" || node.tag === "textarea") &&
         node.children.some((child) => child.type === "binding") &&
         node.children.every((child) => ["text", "binding", "element"].includes(child.type))) {
-      node.formatText = (element) => __liveLiftNormalizeText(element, node.children, node.tag === "textarea");
+      node.format = (element) => __liveLiftNormalizeText(element, node.children, node.tag === "textarea");
     }
     __liveLiftPrepareText(node.children);
   }

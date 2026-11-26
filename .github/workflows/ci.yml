@@ -95,7 +95,7 @@ jobs:
         working-directory: bench
       - run: npx playwright install chromium firefox webkit --with-deps
         working-directory: bench
-      - name: Verify multiline text and textarea edits across client renders
+      - name: Verify multiline text, textarea edits and tables across client renders
         run: mix compile && node bench/preformatted_text_spike.mjs --verify
       - run: npm run e2e
         working-directory: bench

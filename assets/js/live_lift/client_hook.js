@@ -436,7 +436,7 @@ function renderElement(node, scope, key, views, stack, current) {
   renderedTemplates.set(element, node);
   if (current) renderTargets.set(element, current);
   element.append(...renderNodes(node.children, scope, views, stack, node.tag === "textarea", current));
-  node.formatText?.(element);
+  node.format?.(element);
   return [element];
 }
 

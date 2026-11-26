@@ -56,6 +56,7 @@ defmodule LiveLift.MixProject do
             "assets/js/live_lift/devtools.js",
             "assets/js/live_lift/component_timers.js",
             "assets/js/live_lift/preformatted_text.js",
+            "assets/js/live_lift/table_sections.js",
             "mix.exs",
             "LICENSE"
           ] ++ @package_guides,

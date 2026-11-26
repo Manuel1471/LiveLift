@@ -21,7 +21,15 @@ cases = [
   {"textarea", "binding LF and CRLF", "{@value}", "\nfirst\r\nsecond"},
   {"textarea", "binding without a leading newline", "{@value}", "first\nsecond"},
   {"textarea", "empty binding before LF", "{@value}\nfirst", ""},
-  {"textarea", "adjacent binding line breaks", "{@value}{@value}", "\nfirst\r"}
+  {"textarea", "adjacent binding line breaks", "{@value}{@value}", "\nfirst\r"},
+  {"table", "direct row", "\n<tr><td>First</td></tr>\n<tfoot><tr><td>End</td></tr></tfoot>", ""},
+  {"table", "explicit body", "<tbody><tr><td>First</td></tr></tbody>", ""},
+  {"table", "conditional row",
+   ~S(<caption>Items</caption><tr :if={@shown}><td>{@value}</td></tr>), "one"},
+  {"table", "preformatted cell", "<tr><td><pre>{@value}</pre></td></tr>", "\nfirst\r\nsecond"},
+  {"table", "keyed row edits",
+   ~S(<thead><tr><th>Item</th></tr></thead><tr :for={row <- @rows} id={row.id}><td><input value={row.label} /></td></tr>),
+   ""}
 ]
 
 fixtures =
@@ -51,21 +59,28 @@ fixtures =
       Macro.Env.location(__ENV__)
     )
 
-    state = %{value: value, shown: true}
+    rows = [%{id: "one", label: "First"}, %{id: "two", label: "Second"}]
+    state = %{value: value, shown: true, rows: rows}
 
     render = fn state ->
       state |> module.render() |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
     end
 
     updates =
-      if String.contains?(body, "{@value}") do
+      if String.contains?(body, "{") do
         for {value, shown} <- [
               {"plain", true},
               {"\r\nsecond\rthird", false},
               {"", true},
               {"\n\nlast", false}
             ] do
-          state = %{value: value, shown: shown}
+          state = %{
+            state
+            | value: value,
+              shown: shown,
+              rows: if(shown, do: Enum.reverse(rows), else: [])
+          }
+
           %{state: state, html: render.(state)}
         end
       else
@@ -75,6 +90,7 @@ fixtures =
     %{
       name: "#{tag}: #{name}",
       tag: tag,
+      check_row_edit: name == "keyed row edits",
       module: module |> Atom.to_string() |> String.replace_prefix("Elixir.", ""),
       state: state,
       html: render.(state),
@@ -86,6 +102,13 @@ modules = Enum.map(fixtures, &Module.concat([&1.module]))
 
 if Compiler.compile_registry([hd(modules)]) =~ "__liveLiftPrepareText" do
   raise "A literal-only view should not ship the dynamic text helper"
+end
+
+explicit_table = Enum.find(fixtures, &(&1.name == "table: explicit body"))
+
+if Compiler.compile_registry([Module.concat([explicit_table.module])]) =~
+     "__liveLiftPrepareTables" do
+  raise "A table with explicit sections should omit the implicit table body helper"
 end
 
 IO.puts(Jason.encode!(%{fixtures: fixtures, registry: Compiler.compile_registry(modules)}))
