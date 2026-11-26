@@ -8,12 +8,12 @@ defmodule LiveLiftDemoWeb.NativeCounterComponent do
       <button type="button" phx-click="inc" phx-target={@myself}>Add one<%!-- Optimistic update --%></button>
       <button type="button" phx-click="reset" phx-target={@myself}>Reset on server</button>
       <button type="button" phx-click="save" phx-target={@myself}>Save on server</button>
-      <output aria-live="polite">{@count}</output>
+      <output aria-label="Count" aria-live="polite">{@count}</output>
       <button type="button" phx-click="label" phx-value-label="ready" phx-target={@myself}>Set label</button>
       <button type="button" phx-click="label" phx-target={@myself}>Clear label</button>
       <button type="button" phx-click="schedule" phx-target={@myself}>Schedule label on server</button>
       <button type="button" phx-click="preview_timer" phx-target={@myself}>Schedule label locally</button>
-      <span>{@label}</span>
+      <span role="status" aria-label="Counter message" aria-live="polite">{@label}</span>
       <button
         type="button"
         id="open-native-preview"

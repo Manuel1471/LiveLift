@@ -7,9 +7,9 @@ defmodule LiveLiftDemoWeb.NativeCounterServerComponent do
       <button type="button" phx-click="inc" phx-target={@myself}>Add one</button>
       <button type="button" phx-click="reset" phx-target={@myself}>Reset on server</button>
       <button type="button" phx-click="save" phx-target={@myself}>Save on server</button>
-      <output aria-live="polite">{@count}</output>
+      <output aria-label="Count" aria-live="polite">{@count}</output>
       <button type="button" phx-click="label" phx-value-label="ready" phx-target={@myself}>Set label</button>
-      <span>{@label}</span>
+      <span role="status" aria-label="Counter message" aria-live="polite">{@label}</span>
       <button
         type="button"
         id="open-native-preview"

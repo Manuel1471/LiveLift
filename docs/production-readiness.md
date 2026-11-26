@@ -122,6 +122,10 @@ alone to communicate state. Chromium, Firefox and WebKit integration tests
 verify focus retention and run axe WCAG A/AA checks on the demo. No automated
 screen-reader audit is claimed.
 
+The deployed [keyboard tests](https://github.com/Manuel1471/LiveLift/blob/main/docs/progress/7-browser-operability.md#keyboard-interaction)
+verify activation, editing, server saves, and tab order after reordering.
+The counter exposes named live status regions for the count and result.
+
 Run the real-browser suite with `cd bench && npm ci && npx playwright install
 chromium firefox webkit && npm run e2e`. It checks client/server updates, editing and focus,
 server/client DOM equivalence after a render, and the demo's axe results.

@@ -741,6 +741,11 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   infracciones WCAG A/AA en la página principal del demo en Chromium,
   Firefox y WebKit. La revisión con lector de pantalla sigue pendiente.
   [Evidencia de accesibilidad](docs/progress/7-browser-operability.md).
+- **Verificado:** Los recorridos por teclado pasan en los tres navegadores
+  con assets de producción. El contador expone el conteo y el guardado
+  como estados con nombre. Tras mover una fila, el foco y el orden de
+  tabulación siguen su nueva posición.
+  [Pruebas y revisión manual pendiente](docs/progress/7-browser-operability.md#keyboard-interaction).
 - **Verificado:** Los mapas de origen del registro completo y de los
   chunks apuntan a la plantilla y al handler Elixir de cada acción
   nativa. [Evidencia de mapas de handlers](docs/progress/7-action-source-maps.md).
