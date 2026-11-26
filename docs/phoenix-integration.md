@@ -104,8 +104,8 @@ LiveComponent with the markup and events you want to run in the browser.
 Use `@client :local` for a transient preview, filter, or sort that should
 stay in the mounted browser. See the
 [three event modes and their state rules](native-livecomponent.md#local-actions).
-To return a handler to ordinary LiveView, remove its marker and rebuild the
-assets. Remove `use LiveLift` from the module if you remove its last marker.
+To return a handler to ordinary LiveView, follow the
+[reversal steps](liveview-migration-diff.md#return-to-liveview).
 
 ## Add the dependency
 

@@ -62,10 +62,19 @@ mix assets.build
 ```
 
 Keep the parity command in CI. Use `mix assets.deploy` for production
-assets. To return this component to server mode, remove its opt-in
-lines and rebuild the assets.
+assets.
+
+## Return to LiveView
+
+Remove the handler's `@client` marker and its parity cases. If it was the
+module's last marked handler, remove `use LiveLift` too. Keep the existing
+HEEx, `phx-target`, handler body, and component mount. Run `mix assets.build`
+locally and `mix assets.deploy` for production. The asset pipeline can stay
+in place for other opted-in views.
 
 The [Phoenix consumer check](https://github.com/Manuel1471/LiveLift/blob/main/test/integration/phoenix_consumer.sh)
 creates a separate app, runs the server fixture, and applies the exact
-diff from this page. It verifies the counter and its server save again
-after migration, along with parity and both asset aliases.
+diff from this page. It then reverses that diff, verifies that the original
+source is restored, and checks that the generated registry retains a second
+opted-in view. With browser coverage enabled, it repeats the counter and
+server save after deploying the reverted assets.

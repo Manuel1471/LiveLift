@@ -151,6 +151,7 @@ variants = {
     "live_lift_cases.json": cases,
     "missing_event.json": [case for case in cases if case["module"] != counter or case["event"] != "preview"],
     "missing_module.json": [case for case in cases if case["module"] != mailbox],
+    "reverted_cases.json": [case for case in cases if case["module"] == mailbox],
 }
 for name, selected in variants.items():
     (directory / name).write_text(json.dumps(selected), encoding="utf-8")
@@ -307,13 +308,15 @@ PYTHON
   mix live_lift.audit --path lib/consumer_lift_web/live/counter_component.ex >audit.log
   grep -Fq 'ConsumerLiftWeb.CounterComponent.handle_event("inc"): compatible' audit.log
   grep -Fq 'ConsumerLiftWeb.CounterComponent.handle_event("preview"): compatible' audit.log
-  python3 - "$repo_dir/docs/liveview-migration-diff.md" <<'PYTHON'
+  cp lib/consumer_lift_web/live/counter_component.ex "$consumer_dir/original-counter.ex"
+  python3 - "$repo_dir/docs/liveview-migration-diff.md" "$consumer_dir/migration.diff" <<'PYTHON'
 from pathlib import Path
 import subprocess
 import sys
 
 guide = Path(sys.argv[1]).read_text()
 diff = guide.split('```diff\n', 1)[1].split('```\n', 1)[0]
+Path(sys.argv[2]).write_text(diff)
 component = Path("lib/consumer_lift_web/live/counter_component.ex")
 before = component.read_text().splitlines()
 subprocess.run(["git", "apply", "--check"], input=diff, text=True, check=True)
@@ -408,7 +411,27 @@ NODE
     if [ "$manual_mode" = "1" ]; then browser_mode=manual; fi
     sh "$repo_dir/test/integration/phoenix_consumer_browser.sh" "$repo_dir" "$browser_mode"
   fi
+
+  git apply --reverse "$consumer_dir/migration.diff"
+  cmp "$consumer_dir/original-counter.ex" lib/consumer_lift_web/live/counter_component.ex
+  LIVE_LIFT_MIGRATION_BASELINE=1 mix test test/consumer_lift_web/live/counter_live_test.exs
+  mix live_lift.test --cases test/reverted_cases.json >reverted-parity.log
+  grep -Eq '^2 parity cases passed across 1 modules?$' reverted-parity.log
+  mix assets.build
+  mix assets.deploy
+  if grep -Fq '"ConsumerLiftWeb.CounterComponent":' assets/js/generated_views.js; then
+    echo 'The reverted counter still appears in the generated registry' >&2
+    exit 1
+  fi
+  grep -Fq '"ConsumerLiftWeb.MailboxLive":' assets/js/generated_views.js
+  if [ -n "${LIVE_LIFT_CONSUMER_BROWSER_PORT:-}" ]; then
+    sh "$repo_dir/test/integration/phoenix_consumer_browser.sh" "$repo_dir" "reverted-$browser_mode"
+  fi
+  printf '%s\n' 'Verified the documented removal of one opt-in while another view remains enabled.'
+
   if [ -z "$registry_version" ] && [ "$igniter_mode" = "1" ]; then
+    git apply "$consumer_dir/migration.diff"
+    mix assets.build
     sh "$repo_dir/test/integration/npm_assets.sh" "$repo_dir" "$consumer_dir/npm_assets"
   fi
 )

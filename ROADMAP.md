@@ -870,6 +870,10 @@ durante el ciclo de LiveView. Las suites verifican los puntos de entrada de
 Elixir, Mix y JavaScript y los tipos publicados. El ciclo y los demás
 criterios siguen abiertos.
 
+La [prueba de reversión](docs/progress/1.0-api-baseline.md#reversing-a-documented-opt-in)
+aplica y deshace el diff de la guía en una app Phoenix nueva. El contador
+vuelve al servidor y la segunda vista permanece habilitada.
+
 La [guía de operación](docs/production-readiness.md#acceptance-for-10)
 detalla la evidencia que falta registrar para cada criterio y para las dos
 apps piloto. La [guía de publicación](docs/release.md) prepara y verifica

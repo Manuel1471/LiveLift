@@ -3,6 +3,8 @@ import {chromium, firefox, webkit} from "playwright";
 
 const url = new URL("/counter", process.argv[2]).href;
 const mode = process.argv[3];
+const reverted = mode.startsWith("reverted-");
+const custom = mode === "manual" || mode === "reverted-manual";
 const response = await fetch(url);
 assert.ok(response.ok);
 assert.match(await response.text(), /<output[^>]*id="count"[^>]*>3<\/output>/);
@@ -16,17 +18,32 @@ for (const [name, engine] of Object.entries({chromium, firefox, webkit})) {
     const pageErrors = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     const sockets = [];
-    if (mode === "manual") {
+    if (custom) {
       page.on("websocket", (socket) => sockets.push(new URL(socket.url()).pathname));
     }
     await page.goto(url);
+    if (custom) {
+      await page.locator('#consumer-status[data-consumer-hook="mounted"]').waitFor({state: "attached"});
+      assert.ok(sockets.includes("/workbench/websocket"));
+    }
+    if (reverted) {
+      await page.locator(".phx-connected #inc").waitFor({state: "attached"});
+      assert.equal(await page.locator(`[${ack}], [phx-hook="LiveLift"]`).count(), 0);
+      const immediate = await page.evaluate(() => {
+        document.querySelector("#inc").click();
+        return document.querySelector("#count").textContent;
+      });
+      assert.equal(immediate, "3");
+      await page.waitForFunction(() => document.querySelector("#count").textContent === "4");
+      await page.locator("#save").click();
+      await page.getByText("Saved 4", {exact: true}).waitFor();
+      assert.deepEqual(pageErrors, []);
+      console.log(`${mode} ${name} ${browser.version()}: LiveView applied and saved the server update`);
+      continue;
+    }
     await page.locator(`.phx-connected [${ack}="0"]`).waitFor({state: "attached"});
     if (mode === "npm-split") {
       await page.locator('[data-live-lift-load="ready"]').waitFor({state: "attached"});
-    }
-    if (mode === "manual") {
-      await page.locator('#consumer-status[data-consumer-hook="mounted"]').waitFor({state: "attached"});
-      assert.ok(sockets.includes("/workbench/websocket"));
     }
 
     // Sample in the same JavaScript turn as the click, before a server reply can apply.
