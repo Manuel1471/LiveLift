@@ -864,6 +864,10 @@ de Ecto y LiveView.
 - Auditoría de seguridad externa o, como mínimo, revisión cruzada.
 - Documentación entendible en una o dos lecturas para quien conoce LiveView.
 
+La [referencia de API para 1.0](docs/progress/1.0-api-baseline.md) fija el
+commit que se puede revisar y el contrato documentado que se debe comparar
+durante el ciclo de LiveView. El ciclo y los demás criterios siguen abiertos.
+
 La [guía de operación](docs/production-readiness.md#acceptance-for-10)
 detalla la evidencia que falta registrar para cada criterio y para las dos
 apps piloto. La [guía de publicación](docs/release.md) prepara y verifica
