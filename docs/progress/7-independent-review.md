@@ -1,11 +1,11 @@
 # Phase 7 — Independent review handoff
 
-The review baseline is `c0d07c4074d802e2e49cc1332bd292f89bfb3f39`.
+The review baseline is `a37dfbeb045e2aa306cba8c5afc4c01a8c084628`.
 The handoff includes a source archive from that commit, a local Hex
 package built from the extracted archive, the commit ID, and SHA-256
-checksums. The public Hex release `0.1.0-rc.1` was built from `ac48734`.
-Use the commit ID to identify the review source because the local
-archive also declares `0.1.0-rc.1`.
+checksums. The signed public `0.1.0-rc.2` archive comes from `e84ef1b`.
+Both archives declare `0.1.0-rc.2`. Identify the review source by its commit
+and archive digest. [Public provenance](7-hex-release-policy.md#verified-public-release).
 
 ## Build and verify the handoff
 
@@ -13,7 +13,7 @@ Run this from a Git checkout that contains the review commit.
 
 ```sh
 review_dir=$(mktemp -d)
-commit=c0d07c4074d802e2e49cc1332bd292f89bfb3f39
+commit=a37dfbeb045e2aa306cba8c5afc4c01a8c084628
 mkdir "$review_dir/source"
 git rev-parse --verify "$commit^{commit}" >"$review_dir/COMMIT"
 git archive --format=tar "$commit" >"$review_dir/source.tar"
@@ -44,7 +44,7 @@ archive to inspect the files a consumer installs.
 | Boundary | Evidence and source |
 | --- | --- |
 | Snapshot serialization | `lib/live_lift/state.ex` and `lib/live_lift/component.ex`. Check state limits and the fields selected for the HTML snapshot. The app owns authorization and the choice of public fields. |
-| HEEx to DOM | `lib/live_lift/template.ex`, `lib/live_lift/template/parser.ex`, and `assets/js/live_lift/client_hook.js`. Follow literals and dynamic values to their DOM sinks. The seeded corpora test the reported parser, diagnostic, and rendering cases. |
+| HEEx to DOM | `lib/live_lift/template.ex`, `lib/live_lift/template/parser.ex`, and `assets/js/live_lift/client_hook.js`. Follow literals and dynamic values to their DOM sinks, including the optional `assets/js/live_lift/preformatted_text.js` formatter emitted by the compiler. The seeded corpora test the reported parser, diagnostic, and rendering cases. |
 | Browser event to server | `lib/live_lift/component.ex` and `assets/js/live_lift/client_hook.js`. Check parameter shape and bounds, sequence handling, and the original handler's authority. |
 | Reconnect, draft storage, and rollback | `assets/js/live_lift/client_hook.js`, `assets/js/live_lift/form_drafts.js`, and `docs/sync.md`. Review queue and draft bounds, instance changes and the emergency switch. |
 | Observability and release provenance | `docs/telemetry.md` and `.github/workflows/ci.yml`. Review the server metadata, browser reports, scope of the publishing credential and the artifact hash attached to the staged release. |
@@ -54,6 +54,11 @@ archive to inspect the files a consumer installs.
 An independent report should identify the reviewed commit and scope and
 record any findings, how they were resolved, and untested surfaces. The
 review remains open until that report is available.
+
+The code delta from `c0d07c4` includes the HEEx attribute grammar and
+duplicate handling, native form target metadata, and the generated
+preformatted text helper and textarea reconciliation. The API inventory
+and behavior checks are recorded in the [1.0 baseline](1.0-api-baseline.md).
 
 ## Reproduce the baseline
 
@@ -79,10 +84,12 @@ mix hex.publish --dry-run --yes
 (cd examples/demo && sh ../../test/integration/demo_source_maps.sh)
 
 (cd bench && npx playwright install chromium firefox webkit)
+node bench/preformatted_text_spike.mjs --verify
 (cd bench && npm run e2e)
 (cd bench && LIVE_LIFT_TEST_DEPLOY=1 npm run e2e -- e2e/island_loading.spec.mjs \
   e2e/devtools.spec.mjs e2e/local_actions.spec.mjs e2e/content_security_policy.spec.mjs \
-  e2e/root_navigation.spec.mjs e2e/timer_lifecycle.spec.mjs e2e/native_list_retention.spec.mjs)
+  e2e/root_navigation.spec.mjs e2e/timer_lifecycle.spec.mjs e2e/native_list_retention.spec.mjs \
+  e2e/keyboard_accessibility.spec.mjs)
 (cd bench && LIVE_LIFT_TEST_DEPLOY=1 npm run e2e -- \
   --grep 'connection cut|offline clicks follow|offline action expiry|opt-in draft expires|phx-debounce delays|submit cancels|PubSub updates')
 (cd bench && LIVE_LIFT_TEST_DEPLOY=1 LIVE_LIFT_DEMO_DISCARD_OFFLINE=1 npm run e2e -- \
@@ -190,7 +197,7 @@ deployed changeset browser checks passed with the updated pins.
 [Ecto advisory](https://github.com/elixir-ecto/ecto/security/advisories/GHSA-cxjx-vmm2-qr8r)
 · [LiveView advisory](https://github.com/phoenixframework/phoenix_live_view/security/advisories/GHSA-v4p7-3pm2-wq6c).
 
-## Results for the current handoff
+## Results for `c0d07c4`
 
 On 2026-11-25, a Git archive of `c0d07c4` embedded the expected commit.
 Two clean extractions built identical Hex archives. The build host used
@@ -229,6 +236,37 @@ Phoenix 1.8.16 generator. The default mode installed from the checkout.
 Igniter and manual integration both used the unpacked local Hex package.
 All three modes verified SSR, prediction before acknowledgment, server
 save, and both emergency switches in Chromium, Firefox, and WebKit.
+
+## Results for `a37dfbe`
+
+On 2026-11-26, the source archive and a second extraction matched the
+documented recipe. The two Hex tarballs were byte-identical. Extracting
+the handoff bundle verified all three manifest entries and the commit
+embedded in the source archive.
+
+| File | SHA-256 |
+| --- | --- |
+| `source.tar.gz` | `a498313bec452ad669c76a7ac275bbacebc50479826cd3dad45350febe21b4eb` |
+| `live_lift-review.tar` | `81315abdfe92af80f4909f3352b020bb2fc85a536efc6f92114ce94e46881c81` |
+
+The extracted library passed 175 tests with each parser and 35 Node
+runtime tests. The demo passed nine tests and 57 handler parity cases.
+Both dependency audits and strict ExDoc passed. The deployed source-map
+regression passed, and the shared runtime measured 8,191 gzip bytes.
+Generated multiline parity and textarea editing passed in Chromium 158,
+Firefox 159, and WebKit 27.2. The toolchain was Elixir 1.20.2, OTP 29.0.3,
+Node 26.5.0, and Playwright 1.65.0 on Apple M4.
+
+The fresh Phoenix consumer passed using the local archive via Igniter.
+Its checks covered TypeScript, both asset modes, browser prediction and
+server acknowledgment, and removing the counter opt-in while the other
+registered view still passed parity. The browser checks passed in all three
+engines.
+
+The pinned public corpus also passed from the extracted source. Both
+parsers produced matching trees for 158 templates and matching first
+diagnostic codes for 2,649 rejections. The public audit uses source files
+as fixtures. It does not execute or deploy the fixture applications.
 
 ## Release verification
 
