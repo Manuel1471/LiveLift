@@ -3,6 +3,13 @@ import {readFileSync} from "node:fs";
 import test from "node:test";
 import {createClientHook} from "./client_hook.js";
 
+test("keeps the documented Phoenix hook callbacks callable", () => {
+  const hook = createClientHook({});
+  for (const callback of ["mounted", "updated", "destroyed", "disconnected", "reconnected"]) {
+    assert.equal(typeof hook[callback], "function", callback);
+  }
+});
+
 function element(initialState) {
   const countNode = {dataset: {liveLiftText: "count"}, textContent: ""};
   const stepNode = {dataset: {liveLiftText: "step"}, textContent: ""};

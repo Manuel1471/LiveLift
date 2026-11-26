@@ -20,7 +20,16 @@ cd ..
 
 # The copied runtime and the npm entry must match the same generated registry binding.
 cat > assets/js/check_types.mts <<'TYPESCRIPT'
-import {createClientHook, type ClientState, type ViewRegistry} from "live-lift-assets";
+import {
+  createClientHook,
+  type ClientEvent,
+  type ClientState,
+  type ClientValue,
+  type ClientView,
+  type LiveLiftHook,
+  type ViewLoader,
+  type ViewRegistry,
+} from "live-lift-assets";
 import {createClientHook as fromSubpath} from "live-lift-assets/client_hook";
 import {createClientHook as fromCopy} from "./live_lift_runtime.js";
 import {views} from "./generated_views.js";
@@ -29,9 +38,21 @@ const registry: ViewRegistry = views;
 fromCopy(registry);
 fromSubpath(registry);
 const hook = createClientHook(registry);
-const lifecycle: { mounted(): void | Promise<void>; destroyed(): void } = hook;
+const lifecycle: {
+  mounted(): void | Promise<void>;
+  updated(): void;
+  destroyed(): void;
+  disconnected(): void;
+  reconnected(): void;
+} = hook;
+const declaredHook: LiveLiftHook = lifecycle;
 const state: ClientState = { title: "test", count: 1, nested: { flags: [true, null] } };
-void [lifecycle, state];
+const value: ClientValue = { rows: [1, null] };
+const event: ClientEvent = { value: "test", checked: false, params: { list: value } };
+const view: ClientView = { template: [], actions: { save: (state, event) => ({ ...state, value: event.value }) } };
+const loader: ViewLoader = async () => ({ views: { Sample: view } });
+fromCopy({ Sample: loader });
+void [declaredHook, view.actions.save(state, event)];
 
 // @ts-expect-error A registry entry needs a view or a lazy loader.
 createClientHook({ broken: 3 });
