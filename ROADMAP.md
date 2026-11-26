@@ -723,8 +723,12 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   El corpus de rechazos cubre 512 casos por parser.
   [Spike y corpus](docs/progress/7-heex-fuzzing.md#duplicate-html-attributes).
 - **En curso:** Los saltos de línea literales en `pre` y `textarea` ya
-  coinciden en los tres navegadores. Quedan dos casos con valores dinámicos.
+  coinciden en los tres navegadores. La prueba ampliada todavía encuentra
+  diferencias con valores dinámicos al montar y actualizar el estado.
   [Spike reproducible](docs/preformatted-text-spike.md).
+- **Verificado:** El `textarea` conserva valor editado, foco y selección
+  cuando el valor por defecto sigue igual. Un cambio real del valor se
+  aplica al control. [Pruebas de edición](docs/preformatted-text-spike.md#textarea-edits-and-state-transitions).
 - **Verificado:** El wrapper emite duración y resultado por `:telemetry`.
   El navegador informa fallos de carga de vistas con un mensaje fijo y
   conserva los eventos de LiveView. Los conflictos de repetición también

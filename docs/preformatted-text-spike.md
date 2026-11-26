@@ -16,7 +16,7 @@ mix compile
 node bench/preformatted_text_spike.mjs
 ```
 
-The fixture compiles nine HEEx templates through Phoenix and through both
+The fixture compiles HEEx templates through Phoenix and through both
 LiveLift parser paths. It requires the same LiveLift tree from both parsers.
 Playwright parses Phoenix's initial HTML and compares it with a render by
 the real browser hook. The probe compares `pre.textContent` and both
@@ -64,3 +64,29 @@ differ. The shared runtime remains at 8,192 gzip bytes. The library passed
 173 tests with each parser on LiveView 1.2.15 and all 15 parser tests on
 LiveView 1.2.0. The demo passed nine tests, 57 handler parity cases, and
 both asset builds.
+
+## Textarea edits and state transitions
+
+The expanded probe renders four updates for each binding fixture and
+checks a focused textarea edit during a render with the same template
+state. It then applies a value change to confirm that actual changes
+still propagate to the control. Before the fix, all six textarea cases
+lost their edit and selection in each browser.
+
+LiveLift now compares the current and incoming `defaultValue` before
+reconciling the textarea. A render with the same default preserves its
+live value, focus, and selection. The browser suite enforces that path
+and the subsequent value change separately from multiline parity:
+
+```sh
+mix compile
+node bench/preformatted_text_spike.mjs --verify-edits
+python3 bench/runtime_budget.py "$PWD/examples/demo/_build/esbuild-darwin-arm64"
+```
+
+On 2026-11-26, Chromium 158, Firefox 159, and WebKit 27.2 passed all
+six edit checks and three subsequent value changes each. The expanded
+multiline probe still found four differences at the first render and
+14 across 24 updates per engine. An empty binding before a line break
+is among the remaining cases. The runtime measured 8,181 gzip bytes
+with the standard esbuild and gzip check.

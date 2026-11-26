@@ -500,6 +500,7 @@ function patchNode(current, next) {
   }
   renderedTemplates.set(current, renderedTemplates.get(next));
   current.__liveLiftPatch?.(next);
+  const tag = current.localName;
   const hadValueAttribute = current.hasAttribute("value");
   for (const attr of [...current.attributes]) {
     // The component CID belongs to LiveView and is supplied by its original ~H render.
@@ -509,7 +510,7 @@ function patchNode(current, next) {
   for (const attr of next.attributes) {
     if (current.getAttribute(attr.name) !== attr.value) current.setAttribute(attr.name, attr.value);
   }
-  if (current.tagName === "INPUT") {
+  if (tag === "input") {
     if (next.hasAttribute("value")) {
       if (current.value !== next.value) current.value = next.value;
     } else if (hadValueAttribute) {
@@ -517,10 +518,12 @@ function patchNode(current, next) {
     }
     if (current.checked !== next.checked) current.checked = next.checked;
   }
-  if (current.tagName === "OPTION" && current.selected !== next.selected) current.selected = next.selected;
+  if (tag === "option" && current.selected !== next.selected) current.selected = next.selected;
   if (current.hidden !== next.hidden) current.hidden = next.hidden;
+  // Reconcile the text nodes without replacing an edit when the rendered default stays the same.
+  const updateValue = tag === "select" || (tag === "textarea" && current.defaultValue !== next.defaultValue);
   reconcile(current, [...next.childNodes]);
-  if ((current.tagName === "SELECT" || current.tagName === "TEXTAREA") && current.value !== next.value) {
+  if (updateValue && current.value !== next.value) {
     current.value = next.value;
   }
 }

@@ -80,6 +80,8 @@ Static `phx-debounce` on an input or textarea accepts an empty value (300 ms),
 `blur`, or a nonnegative integer of milliseconds up to 2,147,483,647. The
 client delays prediction and server delivery together, reads the latest
 control or form values, flushes on blur, and cancels a pending change on submit.
+A rendered `textarea` keeps its current edit and selection while the
+template's default value remains the same. A new default updates the control.
 Arrays, repeated names, prefix conflicts, dynamic names, checkbox, radio,
 file, and multiple-select controls remain server only. At most 64 string
 leaves and 64 KiB of UTF-8 keys and values may cross the boundary. Put

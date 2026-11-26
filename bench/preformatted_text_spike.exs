@@ -9,11 +9,13 @@ cases = [
   {"pre", "leading comment", "<!-- note -->\nfirst", ""},
   {"pre", "binding LF and CRLF", "{@value}", "\nfirst\r\nsecond"},
   {"pre", "binding without a leading newline", "{@value}", "first\nsecond"},
+  {"pre", "empty binding before LF", "{@value}\nfirst", ""},
   {"textarea", "literal LF", "\nfirst\nsecond", ""},
   {"textarea", "literal CRLF", "\r\nfirst\r\nsecond", ""},
   {"textarea", "literal CR", "\rfirst\rsecond", ""},
   {"textarea", "binding LF and CRLF", "{@value}", "\nfirst\r\nsecond"},
-  {"textarea", "binding without a leading newline", "{@value}", "first\nsecond"}
+  {"textarea", "binding without a leading newline", "{@value}", "first\nsecond"},
+  {"textarea", "empty binding before LF", "{@value}\nfirst", ""}
 ]
 
 fixtures =
@@ -42,8 +44,29 @@ fixtures =
     if tree != fallback, do: raise("Parser disagreement in #{tag}: #{name}")
 
     state = %{value: value}
-    html = state |> module.render() |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
-    %{name: "#{tag}: #{name}", tag: tag, tree: tree, state: state, html: html}
+
+    render = fn state ->
+      state |> module.render() |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
+    end
+
+    updates =
+      if String.contains?(body, "{@value}") do
+        for value <- ["plain", "\r\nsecond\rthird", "", "\n\nlast"] do
+          state = %{value: value}
+          %{state: state, html: render.(state)}
+        end
+      else
+        []
+      end
+
+    %{
+      name: "#{tag}: #{name}",
+      tag: tag,
+      tree: tree,
+      state: state,
+      html: render.(state),
+      updates: updates
+    }
   end)
 
 IO.puts(Jason.encode!(fixtures))

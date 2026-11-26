@@ -6,6 +6,8 @@
 
 - Match the browser's handling of a literal leading line break in `pre`
   and `textarea`.
+- Preserve textarea edits and selection when a client render leaves its
+  default value unchanged.
 
 ## 0.1.0-rc.2
 
