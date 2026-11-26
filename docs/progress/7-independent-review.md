@@ -277,6 +277,11 @@ as fixtures. It does not execute or deploy the fixture applications.
 
 ## Release verification
 
+The follow-up commit `84ef091` corrects native class rendering after
+the review archive was prepared. Review the two changed renderer files
+alongside the archived source for a review of the newer commit.
+[Compatibility and regression evidence](7-liveview-compatibility.md#linux-verification-after-the-class-parity-fix).
+
 The package and documentation dry run passed from the second extraction.
 Hex reported an expired local authentication session and continued without
 credentials. The public `0.1.0-rc.2` archive separately passed

@@ -63,6 +63,21 @@ mix compile
 node bench/preformatted_text_spike.mjs --verify
 ```
 
+### Linux verification after the class parity fix
+
+On 2026-11-26, the clean source at `84ef091` passed 176 library tests
+with each parser on LiveView 1.2.0 and 1.2.15. Each run also passed the
+demo parser comparison, the LiveView API spike and 35 Node tests.
+These runs used Linux ARM64, Elixir 1.18.4, OTP 27 and Node 22.23.5.
+They repeat the library and parser steps above. An emulated x86-64
+container stopped while loading the MIME dependency project, before
+running the tests. The ARM64 run establishes no result for that target.
+
+On macOS with deployed assets, Chromium, Firefox and WebKit passed nine
+checks covering native class commands, server/browser DOM equivalence and
+form updates. The demo passed nine Elixir tests and 57 handler parity
+cases. [Class binding regression and browser comparison](7-heex-fuzzing.md#empty-native-class-attributes).
+
 ## Weekly upstream check
 
 The `LiveView main advisory` workflow runs Mondays at 14:37 UTC and can
