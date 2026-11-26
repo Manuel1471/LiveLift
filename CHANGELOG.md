@@ -8,6 +8,8 @@
   and `textarea`.
 - Preserve textarea edits and selection when a client render leaves its
   default value unchanged.
+- Match Phoenix's initial render for dynamic line breaks in `pre` and
+  `textarea`, including when an empty binding comes before the line break.
 
 ## 0.1.0-rc.2
 

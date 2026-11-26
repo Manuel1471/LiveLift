@@ -55,6 +55,7 @@ defmodule LiveLift.MixProject do
             "assets/js/live_lift/form_drafts.js",
             "assets/js/live_lift/devtools.js",
             "assets/js/live_lift/component_timers.js",
+            "assets/js/live_lift/preformatted_text.js",
             "mix.exs",
             "LICENSE"
           ] ++ @package_guides,

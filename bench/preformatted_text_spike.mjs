@@ -7,21 +7,21 @@ const root = new URL("../", import.meta.url);
 const output = execFileSync("mix", ["run", "--no-compile", "bench/preformatted_text_spike.exs"], {
   cwd: root, encoding: "utf8",
 });
-const fixtures = JSON.parse(output);
+const {fixtures, registry} = JSON.parse(output);
 const runtime = readFileSync(new URL("assets/js/live_lift/client_hook.js", root), "utf8");
-const verifyEdits = process.argv.includes("--verify-edits");
+const verify = process.argv.includes("--verify");
 
 for (const engine of [chromium, firefox, webkit]) {
   const browser = await engine.launch();
   try {
     const page = await browser.newPage();
     await page.setContent("<!doctype html><main></main>");
-    await page.addScriptTag({type: "module", content: `${runtime}\nwindow.createClientHook = createClientHook;`});
+    await page.addScriptTag({type: "module", content: `${runtime}\n${registry}\nwindow.createSpikeHook = () => createClientHook(views);`});
     const results = await page.evaluate((fixtures) => {
       const root = document.querySelector("main");
       const parser = new DOMParser();
       const parse = (html) => parser.parseFromString(html, "text/html").body.firstElementChild;
-      return fixtures.map(({name, tag, tree, state, html, updates}) => {
+      return fixtures.map(({name, tag, module, state, html, updates}) => {
         root.replaceChildren(document.importNode(parse(html), true));
         const text = (element) => {
           return tag === "textarea"
@@ -29,10 +29,10 @@ for (const engine of [chromium, firefox, webkit]) {
             : element.textContent;
         };
         const initial = text(root.firstElementChild);
-        root.dataset.liveLiftModule = "Spike";
+        root.dataset.liveLiftModule = module;
         root.dataset.liveLiftMode = "component";
         root.dataset.liveLiftState = JSON.stringify(state);
-        const hook = window.createClientHook({Spike: {template: tree, actions: {}}});
+        const hook = window.createSpikeHook();
         hook.el = root;
         hook.mounted();
         try {
@@ -80,13 +80,11 @@ for (const engine of [chromium, firefox, webkit]) {
     const authoritativeMismatches = results.filter(({authoritative}) => authoritative &&
       !isDeepStrictEqual(authoritative.initial, authoritative.rendered));
     console.log(`${engine.name()} ${browser.version()}: ${mismatches.length}/${results.length} initial, ${changedMismatches.length}/${changes.length} updated, ${editMismatches.length}/${edits.length} edited differ`);
-    if (!verifyEdits) {
-      for (const {name, initial, rendered} of mismatches) console.log(JSON.stringify({name, initial, rendered}));
-      for (const mismatch of changedMismatches) console.log(JSON.stringify(mismatch));
-    }
+    for (const {name, initial, rendered} of mismatches) console.log(JSON.stringify({name, initial, rendered}));
+    for (const mismatch of changedMismatches) console.log(JSON.stringify(mismatch));
     for (const {name, edit} of editMismatches) console.log(JSON.stringify({name, edit}));
     for (const {name, authoritative} of authoritativeMismatches) console.log(JSON.stringify({name, authoritative}));
-    if (verifyEdits && (editMismatches.length || authoritativeMismatches.length)) {
+    if (verify && (mismatches.length || changedMismatches.length || editMismatches.length || authoritativeMismatches.length)) {
       process.exitCode = 1;
     }
   } finally {

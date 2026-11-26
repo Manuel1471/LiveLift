@@ -722,10 +722,10 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   solo difieren en mayúsculas, incluso si LiveLift genera uno de ellos.
   El corpus de rechazos cubre 512 casos por parser.
   [Spike y corpus](docs/progress/7-heex-fuzzing.md#duplicate-html-attributes).
-- **En curso:** Los saltos de línea literales en `pre` y `textarea` ya
-  coinciden en los tres navegadores. La prueba ampliada todavía encuentra
-  diferencias con valores dinámicos al montar y actualizar el estado.
-  [Spike reproducible](docs/preformatted-text-spike.md).
+- **Verificado:** Los casos de saltos de línea literales y dinámicos en
+  `pre` y `textarea` coinciden en los tres navegadores al montar y al
+  actualizar el estado. Las vistas afectadas incluyen su propio helper.
+  [Spike reproducible](docs/preformatted-text-spike.md#dynamic-line-breaks).
 - **Verificado:** El `textarea` conserva valor editado, foco y selección
   cuando el valor por defecto sigue igual. Un cambio real del valor se
   aplica al control. [Pruebas de edición](docs/preformatted-text-spike.md#textarea-edits-and-state-transitions).

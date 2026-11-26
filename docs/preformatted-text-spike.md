@@ -80,7 +80,7 @@ and the subsequent value change separately from multiline parity:
 
 ```sh
 mix compile
-node bench/preformatted_text_spike.mjs --verify-edits
+node bench/preformatted_text_spike.mjs --verify
 python3 bench/runtime_budget.py "$PWD/examples/demo/_build/esbuild-darwin-arm64"
 ```
 
@@ -90,3 +90,25 @@ multiline probe still found four differences at the first render and
 14 across 24 updates per engine. An empty binding before a line break
 is among the remaining cases. The runtime measured 8,181 gzip bytes
 with the standard esbuild and gzip check.
+
+## Dynamic line breaks
+
+The generated registry attaches a formatter only to applicable `pre`
+and `textarea` elements with direct bindings. It preserves the leading
+newline rules across empty bindings, real HTML comments in `pre`, and
+conditional children. CRLF that crosses a text boundary is treated as
+one line break. The formatter works on detached DOM text nodes. Dynamic
+values are never parsed as markup.
+
+On 2026-11-26, the generated-code check `node bench/preformatted_text_spike.mjs
+--verify` matched Phoenix in all 17 initial cases and 40 state transitions
+per browser. Each engine also passed seven editing checks and four subsequent
+value changes. The probe checks that a literal-only registry omits the helper.
+Both parser suites passed 173 tests, 34 Node runtime tests passed, and 12
+form checks passed with deployed assets. The extracted Hex package included
+the formatter source. The shared runtime measured 8,191 gzip bytes.
+
+These fixtures verify direct text bindings and native conditional children.
+The broader HEEx corpus and the independent review remain separate criteria.
+See [ADR 0011](decisions/ADR-0011-generated-text-normalization.md) for the
+placement and budget trade-off.
