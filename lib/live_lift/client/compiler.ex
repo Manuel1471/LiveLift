@@ -591,6 +591,9 @@ defmodule LiveLift.Client.Compiler do
   @svg_source Path.expand("../../../assets/js/live_lift/svg_elements.js", __DIR__)
   @external_resource @svg_source
   @svg_runtime File.read!(@svg_source)
+  @select_source Path.expand("../../../assets/js/live_lift/select_options.js", __DIR__)
+  @external_resource @select_source
+  @select_runtime File.read!(@select_source)
 
   @spec compile_module(module()) :: String.t()
   def compile_module(module) do
@@ -704,7 +707,9 @@ defmodule LiveLift.Client.Compiler do
        fn tag, children, _svg ->
          tag == "table" and Enum.any?(children, &match?(%{tag: "tr"}, &1))
        end},
-      {"__liveLiftPrepareSvg", @svg_runtime, fn tag, _children, _svg -> tag == "svg" end}
+      {"__liveLiftPrepareSvg", @svg_runtime, fn tag, _children, _svg -> tag == "svg" end},
+      {"__liveLiftPrepareSelects", @select_runtime,
+       fn tag, _children, svg? -> tag == "select" and not svg? end}
     ]
     |> Enum.filter(fn {_name, _source, predicate} ->
       template_matches?(template, predicate, false)

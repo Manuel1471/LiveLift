@@ -34,3 +34,9 @@ Inline SVG uses the same placement. A generated factory supplies the SVG
 namespace at node creation, so reconciliation can keep the original SVG
 nodes. Generated formatters adjust namespaced attributes and SVG text.
 [SVG spike and browser checks](../svg-dom-spike.md).
+
+A generated select formatter runs after the existing options reconcile.
+It reads the final option order and applies the authored selection by
+index. This preserves keyed option reuse and avoids cloning the options
+to obtain the default selection.
+[Select spike and browser checks](../select-option-parity-spike.md).

@@ -36,17 +36,41 @@ cases = [
    ""},
   {"svg", "conditional groups",
    ~S(<g :if={@shown}><text xml:space="preserve">{@value}</text></g>), " Label "},
-  {"svg", "keyed groups", ~S(<g :for={row <- @rows} id={row.id}><text>{row.label}</text></g>), ""}
+  {"svg", "keyed groups", ~S(<g :for={row <- @rows} id={row.id}><text>{row.label}</text></g>),
+   ""},
+  {"select", "insert selected option",
+   ~S(<option value="first">First</option><option :if={@shown} value="second" selected>Second</option>),
+   ""},
+  {"select", "keyed options",
+   ~S(<option :for={row <- @rows} id={row.id} value={row.id} selected={row.selected}>{row.label}</option>),
+   ""},
+  {"select", "duplicate option values",
+   ~S(<option value="shared">First</option><option :if={@shown} value="shared" selected>Second</option>),
+   ""},
+  {"select", "skip disabled optgroup",
+   ~S(<optgroup label="Unavailable" disabled><option value="grouped">Grouped</option></optgroup><option :if={@shown} value="available">Available</option><option value="last">Last</option>),
+   ""},
+  {"select", "list box with explicit selection",
+   ~S(<option value="first">First</option><option :if={@shown} value="second" selected>Second</option>),
+   ""},
+  {"select", "multiple defaults",
+   ~S(<option value="first" selected>First</option><option :if={@shown} value="second" selected>Second</option><option value="third">Third</option>),
+   ""}
 ]
 
 fixtures =
   cases
   |> Enum.with_index()
   |> Enum.map(fn {{tag, name, body, value}, index} ->
-    source =
-      if tag == "svg",
-        do: ~s(<svg viewbox="0 0 10 10" xmlns="http://www.w3.org/2000/svg">#{body}</svg>),
-        else: "<#{tag}>#{body}</#{tag}>"
+    opening =
+      case {tag, name} do
+        {"svg", _} -> ~s(<svg viewbox="0 0 10 10" xmlns="http://www.w3.org/2000/svg">)
+        {"select", "list box with explicit selection"} -> ~s(<select size="3">)
+        {"select", "multiple defaults"} -> ~s(<select multiple>)
+        _ -> "<#{tag}>"
+      end
+
+    source = "#{opening}#{body}</#{tag}>"
 
     file = "preformatted_text_spike.heex"
     module = Module.concat(LiveLift.PreformattedTextSpike, "Fixture#{index}")
@@ -70,7 +94,11 @@ fixtures =
       Macro.Env.location(__ENV__)
     )
 
-    rows = [%{id: "one", label: "First"}, %{id: "two", label: "Second"}]
+    rows = [
+      %{id: "one", label: "First", selected: false},
+      %{id: "two", label: "Second", selected: true}
+    ]
+
     state = %{value: value, shown: true, rows: rows}
 
     render = fn state ->
@@ -102,7 +130,7 @@ fixtures =
       name: "#{tag}: #{name}",
       tag: tag,
       check_row_edit: name == "keyed row edits",
-      check_svg_identity: name == "keyed groups",
+      check_keyed_identity: name in ["keyed groups", "keyed options"],
       check_svg_attribute: name == "gradient and reference",
       module: module |> Atom.to_string() |> String.replace_prefix("Elixir.", ""),
       state: state,
@@ -119,6 +147,10 @@ end
 
 if Compiler.compile_registry([hd(modules)]) =~ "__liveLiftPrepareSvg" do
   raise "An HTML-only view should omit the SVG helper"
+end
+
+if Compiler.compile_registry([hd(modules)]) =~ "__liveLiftPrepareSelects" do
+  raise "A view without a select should omit the selection helper"
 end
 
 explicit_table = Enum.find(fixtures, &(&1.name == "table: explicit body"))

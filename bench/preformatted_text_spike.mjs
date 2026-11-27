@@ -30,10 +30,17 @@ for (const engine of [chromium, firefox, webkit]) {
           .sort((left, right) => left[1].localeCompare(right[1])),
         element.childElementCount ? [...element.children].map(structure) : element.textContent,
       ];
-      return fixtures.map(({name, tag, check_row_edit, check_svg_identity, check_svg_attribute, module, state, html, updates}) => {
+      return fixtures.map(({name, tag, check_row_edit, check_keyed_identity, check_svg_attribute, module, state, html, updates}) => {
         root.replaceChildren(document.importNode(parse(html), true));
         const text = (element) => {
           if (tag === "table" || tag === "svg") return structure(element);
+          if (tag === "select") {
+            return {
+              value: element.value, index: element.selectedIndex,
+              selected: [...element.selectedOptions].map((option) => option.index),
+              options: structure(element),
+            };
+          }
           return tag === "textarea"
             ? {defaultValue: element.defaultValue, value: element.value}
             : element.textContent;
@@ -52,8 +59,8 @@ for (const engine of [chromium, firefox, webkit]) {
           const changes = [];
           let previous = state;
           let rowEdit;
-          let keptSvgNode;
-          const svgNode = check_svg_identity ? root.querySelector("#one") : null;
+          let keptKeyedNode;
+          const keyedNode = check_keyed_identity ? root.querySelector("#one") : null;
           const editedInput = check_row_edit ? root.querySelector("#one input") : null;
           if (editedInput) {
             editedInput.focus();
@@ -70,8 +77,9 @@ for (const engine of [chromium, firefox, webkit]) {
                 selection: [editedInput.selectionStart, editedInput.selectionEnd],
               };
             }
-            if (check_svg_identity && changes.length === 1) {
-              keptSvgNode = svgNode instanceof SVGElement && root.querySelector("#one") === svgNode;
+            if (check_keyed_identity && changes.length === 1) {
+              keptKeyedNode = keyedNode !== null && root.querySelector("#one") === keyedNode &&
+                (tag !== "svg" || keyedNode instanceof SVGElement);
             }
             previous = update.state;
           }
@@ -94,7 +102,7 @@ for (const engine of [chromium, firefox, webkit]) {
               authoritative = {initial: text(parse(update.html)), rendered: text(root.firstElementChild)};
             }
           }
-          return {name, initial, rendered, changes, edit, authoritative, rowEdit, keptSvgNode};
+          return {name, initial, rendered, changes, edit, authoritative, rowEdit, keptKeyedNode};
         } finally {
           hook.destroyed();
         }
@@ -112,15 +120,15 @@ for (const engine of [chromium, firefox, webkit]) {
     const rowEditMismatches = results.filter(({rowEdit}) => rowEdit && !isDeepStrictEqual(rowEdit, {
       value: "Edited locally", focused: true, selection: [2, 5],
     }));
-    const replacedSvgNodes = results.filter(({keptSvgNode}) => keptSvgNode === false);
+    const replacedKeyedNodes = results.filter(({keptKeyedNode}) => keptKeyedNode === false);
     console.log(`${engine.name()} ${browser.version()}: ${mismatches.length}/${results.length} initial, ${changedMismatches.length}/${changes.length} updated, ${editMismatches.length}/${edits.length} edited differ`);
     for (const {name, initial, rendered} of mismatches) console.log(JSON.stringify({name, initial, rendered}));
     for (const mismatch of changedMismatches) console.log(JSON.stringify(mismatch));
     for (const {name, edit} of editMismatches) console.log(JSON.stringify({name, edit}));
     for (const {name, authoritative} of authoritativeMismatches) console.log(JSON.stringify({name, authoritative}));
     for (const {name, rowEdit} of rowEditMismatches) console.log(JSON.stringify({name, rowEdit}));
-    for (const {name} of replacedSvgNodes) console.log(`${name}: a keyed SVG group was replaced`);
-    if (verify && (mismatches.length || changedMismatches.length || editMismatches.length || authoritativeMismatches.length || rowEditMismatches.length || replacedSvgNodes.length)) {
+    for (const {name} of replacedKeyedNodes) console.log(`${name}: a keyed node was replaced`);
+    if (verify && (mismatches.length || changedMismatches.length || editMismatches.length || authoritativeMismatches.length || rowEditMismatches.length || replacedKeyedNodes.length)) {
       process.exitCode = 1;
     }
   } finally {

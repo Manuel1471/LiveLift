@@ -530,8 +530,9 @@ function patchNode(current, next) {
   if (tag === "option" && current.selected !== next.selected) current.selected = next.selected;
   if (current.hidden !== next.hidden) current.hidden = next.hidden;
   // Reconcile the text nodes without replacing an edit when the rendered default stays the same.
-  const updateValue = tag === "select" || (tag === "textarea" && current.defaultValue !== next.defaultValue);
+  const updateValue = tag === "textarea" && current.defaultValue !== next.defaultValue;
   reconcile(current, [...next.childNodes]);
+  next.__liveLiftAfterPatch?.(current);
   if (updateValue && current.value !== next.value) {
     current.value = next.value;
   }

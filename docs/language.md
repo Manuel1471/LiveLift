@@ -111,6 +111,11 @@ ASCII case.
 | `phx-change="validate"` or `phx-submit="save"` | Use a normal LiveView form binding. Mark a handler only when it fits the client subset. |
 | `checked={@enabled}` or `selected={@selected}` | Render a Boolean attribute from `true`, `false`, or `nil`. |
 
+For a client-rendered single `select`, bind `selected` on its options.
+LiveLift reapplies the rendered selection after updating the options.
+When no option is marked, a dropdown selects its first enabled option
+and a list box can remain unselected.
+
 ### Native click commands
 
 In `phx-click`, use literal, fully qualified `Phoenix.LiveView.JS` calls to

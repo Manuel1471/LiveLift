@@ -738,6 +738,9 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   durante las actualizaciones. Los grupos mantienen su identidad al
   reordenarse por clave.
   [Spike y comprobaciones](docs/svg-dom-spike.md).
+- **Verificado:** Las listas de opciones conservan la selección de Phoenix
+  al insertar, retirar y reordenar opciones, incluso con valores duplicados.
+  [Spike y comprobaciones](docs/select-option-parity-spike.md).
 - **Verificado:** El `textarea` conserva valor editado, foco y selección
   cuando el valor por defecto sigue igual. Un cambio real del valor se
   aplica al control. [Pruebas de edición](docs/preformatted-text-spike.md#textarea-edits-and-state-transitions).

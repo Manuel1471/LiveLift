@@ -16,6 +16,8 @@
   direct rows, including when keyed rows move or a list becomes empty.
 - Preserve inline SVG namespaces, attribute names, and keyed nodes during
   native HEEx updates.
+- Keep the rendered option selected when a native `select` adds, removes,
+  or reorders options.
 
 ## 0.1.0-rc.2
 

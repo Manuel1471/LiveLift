@@ -365,6 +365,7 @@ test("checkbox, select and textarea retain native form behavior", async ({page})
   await textarea.fill("x & <y>");
   await expect(textarea).toBeFocused();
   await expect(root.locator("output")).toHaveText("x & <y>");
+  await expect(select).toHaveValue("b");
 
   await root.getByRole("button", {name: "Reset form"}).click();
   await expect(checkbox).toBeChecked();
