@@ -61,7 +61,7 @@ evidencia local y las comprobaciones pendientes.
 | 4 | Cerrada | Carga por isla y presupuestos de runtime y 1,000 filas verificados. Ver evidencia en fase 4 |
 | 5 | Cerrada | 5.1 a 5.4 verificadas y 225 pruebas en la regresión integral |
 | 6 | Cerrada | Migración, diagnóstico e instalación desde Hex verificados en otra app |
-| 7 | En curso | Compatibilidad, seguridad y operación verificadas |
+| 7 | En curso | Verificar compatibilidad, seguridad y operación |
 | 1.0 | En espera de 7 | API congelada, paridad, revisión cruzada y dos apps reales |
 | 8 | Opcional, posterior a 1.0 | Decidir con datos de las apps piloto |
 
@@ -874,13 +874,13 @@ La cobertura de todas las formas HEEx y una revisión de seguridad externa
 siguen pendientes.
 
 La [guía de revisión independiente](docs/progress/7-independent-review.md)
-fija `a37dfbe` como referencia, documenta los límites de confianza y permite
+fija `b01165c` como referencia, documenta los límites de confianza y permite
 recrear el paquete local para la revisión. Dos extracciones limpias
-produjeron el mismo paquete y verificaron el SHA-256. La preparación
-también confirmó que los fixtures de cambiosets usan versiones corregidas
-de Ecto y LiveView. La extracción pasó 294 pruebas en los tres navegadores
-y 12 pruebas adicionales con assets de producción. La revisión
-independiente sigue pendiente.
+produjeron el mismo paquete y verificaron el SHA-256. La revisión incorpora
+las correcciones de clases, tablas, SVG y selección de formularios.
+La suite completa pasó 294 pruebas y las selecciones con assets de
+producción pasaron 93 comprobaciones en los tres navegadores.
+La revisión independiente sigue pendiente.
 
 ## Criterios para 1.0
 

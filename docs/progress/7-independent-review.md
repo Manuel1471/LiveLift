@@ -1,6 +1,6 @@
 # Phase 7 — Independent review handoff
 
-The review baseline is `a37dfbeb045e2aa306cba8c5afc4c01a8c084628`.
+The review baseline is `b01165cdecd2010d6cecbfdeb0e4b93a9ecc96cd`.
 The handoff includes a source archive from that commit, a local Hex
 package built from the extracted archive, the commit ID, and SHA-256
 checksums. The signed public `0.1.0-rc.2` archive comes from `e84ef1b`.
@@ -13,7 +13,7 @@ Run this from a Git checkout that contains the review commit.
 
 ```sh
 review_dir=$(mktemp -d)
-commit=a37dfbeb045e2aa306cba8c5afc4c01a8c084628
+commit=b01165cdecd2010d6cecbfdeb0e4b93a9ecc96cd
 mkdir "$review_dir/source"
 git rev-parse --verify "$commit^{commit}" >"$review_dir/COMMIT"
 git archive --format=tar "$commit" >"$review_dir/source.tar"
@@ -44,7 +44,7 @@ archive to inspect the files a consumer installs.
 | Boundary | Evidence and source |
 | --- | --- |
 | Snapshot serialization | `lib/live_lift/state.ex` and `lib/live_lift/component.ex`. Check state limits and the fields selected for the HTML snapshot. The app owns authorization and the choice of public fields. |
-| HEEx to DOM | `lib/live_lift/template.ex`, `lib/live_lift/template/parser.ex`, and `assets/js/live_lift/client_hook.js`. Follow literals and dynamic values to their DOM sinks, including the optional `assets/js/live_lift/preformatted_text.js` formatter emitted by the compiler. The seeded corpora test the reported parser, diagnostic, and rendering cases. |
+| HEEx to DOM | `lib/live_lift/template.ex`, `lib/live_lift/template/parser.ex`, `lib/live_lift/client/compiler.ex`, and `assets/js/live_lift/client_hook.js`. Follow literals and dynamic values to their DOM sinks, including the generated formatters for text, tables, SVG, and select options. The seeded corpora test the reported parser, diagnostic, and rendering cases. |
 | Browser event to server | `lib/live_lift/component.ex` and `assets/js/live_lift/client_hook.js`. Check parameter shape and bounds, sequence handling, and the original handler's authority. |
 | Reconnect, draft storage, and rollback | `assets/js/live_lift/client_hook.js`, `assets/js/live_lift/form_drafts.js`, and `docs/sync.md`. Review queue and draft bounds, instance changes and the emergency switch. |
 | Observability and release provenance | `docs/telemetry.md` and `.github/workflows/ci.yml`. Review the server metadata, browser reports, scope of the publishing credential and the artifact hash attached to the staged release. |
@@ -59,6 +59,13 @@ The code delta from `c0d07c4` includes the HEEx attribute grammar and
 duplicate handling, native form target metadata, and the generated
 preformatted text helper and textarea reconciliation. The API inventory
 and behavior checks are recorded in the [1.0 baseline](1.0-api-baseline.md).
+Since `a37dfbe`, the renderer restores empty HEEx class attributes,
+implicit table sections, SVG namespaces, and select defaults. Those
+changes affect initial DOM equivalence and keyed updates.
+[Class parity](7-heex-fuzzing.md#empty-native-class-attributes) ·
+[Table parity](../implicit-table-body-spike.md) ·
+[SVG parity](../svg-dom-spike.md) ·
+[Select parity](../select-option-parity-spike.md).
 
 ## Reproduce the baseline
 
@@ -91,7 +98,7 @@ node bench/preformatted_text_spike.mjs --verify
   e2e/root_navigation.spec.mjs e2e/timer_lifecycle.spec.mjs e2e/native_list_retention.spec.mjs \
   e2e/keyboard_accessibility.spec.mjs)
 (cd bench && LIVE_LIFT_TEST_DEPLOY=1 npm run e2e -- \
-  --grep 'connection cut|offline clicks follow|offline action expiry|opt-in draft expires|phx-debounce delays|submit cancels|PubSub updates')
+  --grep 'connection cut|offline clicks follow|offline action expiry|opt-in draft expires|phx-debounce delays|submit cancels|PubSub updates|checkbox, select and textarea')
 (cd bench && LIVE_LIFT_TEST_DEPLOY=1 LIVE_LIFT_DEMO_DISCARD_OFFLINE=1 npm run e2e -- \
   e2e/live_lift.spec.mjs --grep 'offline clicks follow')
 
@@ -275,14 +282,48 @@ parsers produced matching trees for 158 templates and matching first
 diagnostic codes for 2,649 rejections. The public audit uses source files
 as fixtures. It does not execute or deploy the fixture applications.
 
+## Results for `b01165c`
+
+Two clean extractions on 2026-11-27 produced the same Hex archive.
+The bundled manifest and the commit embedded in the source archive
+verified after extraction.
+
+| File | SHA-256 |
+| --- | --- |
+| `source.tar.gz` | `83a8c60f9750a8d8de4a635babc36fb54e0fed885aea2571be5e10c8e31bc187` |
+| `live_lift-review.tar` | `1457b2602988e7f517746cd7acf5cf145d336d57fc2a94abb9010048ca918ad3` |
+
+The extracted source passed 176 library tests with each parser, 35 Node
+tests, nine demo tests, and 57 handler parity cases. Both Hex audits,
+strict ExDoc, and deployment source-map checks passed. The shared runtime
+measured 8,186 gzip bytes. Chromium, Firefox, and WebKit matched 32 initial
+DOM cases and 88 updates per engine, including the text, table, SVG, and
+select regressions. The toolchain was Elixir 1.20.2, OTP 29.0.3, Node
+26.5.0, and Playwright 1.65.0 on Apple M4.
+
+The full browser suite passed 294 checks, with no failures and 33 opt-in
+benchmark or profiling cases skipped. The run took 5.1 minutes.
+With deployed assets, Playwright passed 66 browser checks for loading,
+CSP, local actions, navigation, timers, list retention, and keyboard
+use. This run skipped 15 development-only or opt-in benchmark cases.
+A second selection passed all 24 sync and form checks, and a third
+passed all three checks for the `:discard` reconnect policy. These runs
+used port 4054.
+
+The pinned public corpus matched 158 compiled trees and 2,649 first
+diagnostic codes. The upstream advisory run against LiveView
+`62674c2226ada1770c8d5e10920014c9a9e4b091` passed 176 tests with
+each parser and all four API spike checks.
+
+A fresh Phoenix app installed the package built from the same source
+with Igniter. It passed the documented migration and reversal, parity,
+strict TypeScript, source-map checks, and both asset builds. Chromium,
+Firefox, and WebKit verified prediction, server acknowledgment, and
+the server-only switches.
+
 ## Release verification
 
-The follow-up commit `84ef091` corrects native class rendering after
-the review archive was prepared. Review the two changed renderer files
-alongside the archived source for a review of the newer commit.
-[Compatibility and regression evidence](7-liveview-compatibility.md#linux-verification-after-the-class-parity-fix).
-
-The package and documentation dry run passed from the second extraction.
+The package and documentation dry run passed from the clean extraction.
 Hex reported an expired local authentication session and continued without
 credentials. The public `0.1.0-rc.2` archive separately passed
 cryptographic provenance verification. See the
