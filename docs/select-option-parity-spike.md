@@ -34,6 +34,14 @@ retained its DOM identity. Both parser suites passed 176 tests, the 35
 Node tests passed, and the shared runtime measured 8,186 gzip bytes
 with esbuild 0.25.4.
 
+A clean extraction of `b253236` passed the same browser probe on
+LiveView 1.2.0, and the local Hex package included the select formatter.
+A second extraction with the default LiveView 1.2.15 lock passed 15
+deployed-asset checks for native controls, validation, submission,
+keyed focus, and server/browser DOM parity across the three browsers.
+The form check verifies the selected value survives a textarea update
+and returns to its initial value when the form resets.
+
 ## Decision and limits
 
 Apply single-select defaults after reconciling the actual options.
