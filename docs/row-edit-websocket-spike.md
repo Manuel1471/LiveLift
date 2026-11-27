@@ -87,8 +87,8 @@ Compression reduced the repeated 1,000-row LiveLift response by about
 90% in this fixture. The decoded response remained 110,215 bytes in
 both runs. The measured payload sizes depend on the negotiated
 configuration, message content, and prior messages on the connection.
-The comparison measures byte volume. Compression CPU cost and latency
-require separate measurements.
+[CPU and latency samples](#compression-cpu-and-latency) are measured
+separately.
 
 In a clean extraction, run the method above with a new trace path for
 each run and mode. To measure compression, add `compress: true` to the
@@ -112,3 +112,61 @@ done
 The script prints only aggregated fixture results. Keep raw browser
 traces local.
 [Chromium frame header instrumentation](https://chromium.googlesource.com/chromium/src/net/+/69bfe38d7f3d84e3d3539977e2123dce5c9220e1/websockets/websocket_basic_stream.cc).
+
+## Compression CPU and latency
+
+On 2026-11-27, two clean extractions of `7ce2b01` ran the existing
+connected edit profile with deployed assets on the same machine. The
+compressed extraction changed only the demo socket's `compress` option.
+The first pair ran the default build first. The second pair reversed
+the order. Chromium ran at each of two CPU settings in fresh browser
+processes. Both builds used the loopback connection without simulated
+delay or bandwidth limits. Separate frame captures of these same
+builds confirmed whether the extension was negotiated.
+
+Each profile run covered lists of 100 and 1,000 rows. At each size it
+performed ten warmup edits, 100 timed edits, and 100 more edits for the
+profiler. The acknowledgment timer ends when the component's rendered
+acknowledgment sequence advances. CPU is the change in `ps -o time=`
+for the demo's BEAM process over the entire 420-edit profile run,
+including navigation and initialization. It measures total server CPU
+in the fixture, including compression when enabled. The browser CPU
+slowdown leaves the server scheduler unthrottled.
+
+| Pair | Compression | Browser CPU | Local edit at 1,000 rows, median / p95 | Acknowledgment at 1,000 rows, median / p95 | BEAM CPU for run |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | Default | 1× | 2.9 / 13.0 ms | 20.6 / 34.9 ms | 1.73 s |
+| 1 | Deflate | 1× | 2.9 / 5.2 ms | 20.5 / 36.8 ms | 1.80 s |
+| 2 | Deflate | 1× | 2.9 / 11.9 ms | 20.5 / 35.1 ms | 2.02 s |
+| 2 | Default | 1× | 2.9 / 12.9 ms | 20.6 / 36.2 ms | 1.72 s |
+| 1 | Default | 4× | 12.0 / 15.2 ms | 87.1 / 119.8 ms | 1.47 s |
+| 1 | Deflate | 4× | 12.0 / 18.6 ms | 87.2 / 117.5 ms | 1.79 s |
+| 2 | Deflate | 4× | 12.0 / 24.1 ms | 93.5 / 164.4 ms | 1.80 s |
+| 2 | Default | 4× | 12.3 / 25.4 ms | 87.5 / 131.4 ms | 1.52 s |
+
+All eight profiles preserved focus and input identity. The server used
+18–22% more CPU in the paired 4× runs with compression enabled. The
+acknowledgment results showed no consistent latency improvement over
+loopback. These measurements leave performance on bandwidth-limited
+links and under concurrent traffic open.
+
+For each extraction, deploy the assets before starting Phoenix. Use an
+unused local port and configure Playwright to reuse that server. This
+keeps asset compilation and server startup outside the CPU interval.
+
+```sh
+(cd examples/demo && mix assets.deploy)
+sed 's/4031/4072/g; s/reuseExistingServer: false/reuseExistingServer: true/' \
+  bench/playwright.config.mjs > bench/playwright.cpu.config.mjs
+(cd examples/demo && exec env PORT=4072 mix phx.server) > /tmp/live-lift-cpu-server.log 2>&1 &
+server_pid=$!
+# Wait until the server responds at http://127.0.0.1:4072/ before sampling.
+for rate in 1 4; do
+  ps -p "$server_pid" -o time=
+  LIVE_LIFT_TEST_DEPLOY=1 LIVE_LIFT_BENCH=1 npm run e2e --prefix bench -- \
+    --config playwright.cpu.config.mjs --project=chromium \
+    bench/e2e/row_edit_profile.spec.mjs --grep "${rate}x CPU"
+  ps -p "$server_pid" -o time=
+done
+kill -TERM "$server_pid"
+```

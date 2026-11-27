@@ -879,7 +879,10 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
 - **Medido:** Con compresión WebSocket negociada, la misma respuesta de
   1.000 filas ocupó entre 11.197 y 11.198 bytes en las medianas de dos
   corridas de LiveLift. LiveView solo ocupó 11 bytes a la mediana.
-  [Medición de compresión](docs/row-edit-websocket-spike.md#negotiated-compression).
+  En dos comparaciones a 4×, la compresión aumentó entre 18% y 22% el
+  tiempo de CPU del servidor durante el perfil. La latencia local de
+  confirmación no mostró una mejora consistente.
+  [Bytes, CPU y latencia](docs/row-edit-websocket-spike.md#compression-cpu-and-latency).
 - **Verificado localmente:** El demo conserva los mapas del compilador
   para desarrollo y limpia los mapas de los assets públicos antes de
   que Phoenix genere el manifiesto de producción.
