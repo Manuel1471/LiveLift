@@ -861,6 +861,12 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
 - **Verificado localmente:** El control que ejecuta CI mide el hook
   compartido con esbuild y gzip y falla al superar el límite vigente
   de 8 KiB. [Evidencia y comando](docs/progress/7-runtime-budget.md).
+- **Medido:** La revisión `b01165c` pasó los 11 benchmarks optativos con
+  assets de producción. En cuatro corridas comparadas, las operaciones
+  locales de 1.000 filas quedaron dentro de un frame en Chromium sin
+  limitar la CPU. El p95 de edición conectada superó un frame al
+  limitar la CPU a 4×.
+  [Resultados y método](docs/progress/7-review-performance.md).
 - **Verificado localmente:** El demo conserva los mapas del compilador
   para desarrollo y limpia los mapas de los assets públicos antes de
   que Phoenix genere el manifiesto de producción.

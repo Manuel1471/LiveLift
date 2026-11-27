@@ -176,6 +176,12 @@ which maps they consume and publish. See the
 
 ## Benchmarks
 
+The November 27 review baseline passed all 11 opt-in benchmark checks.
+The current measurements cover counter response and server confirmation,
+1,000-row edits and reorders, startup with 100 components, and listener
+cleanup after repeated navigation.
+[Commands and measured limits](https://github.com/Manuel1471/LiveLift/blob/main/docs/progress/7-review-performance.md).
+
 Run `mix run bench/benchmark.exs` from the repository root. It measures 100
 server renders each for keyed lists of 10, 100 and 1,000 elements, plus 10,000
 invocations of the same increment action in Elixir and generated JavaScript.
