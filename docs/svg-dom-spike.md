@@ -32,6 +32,12 @@ the 26 initial comparisons and 64 updates, including four SVG cases and
 12 SVG updates. Both parser suites passed 176 tests, and 35 Node tests
 passed. The shared hook measured 8,181 gzip bytes with esbuild 0.25.4.
 
+A clean extraction of `88233b9` passed the same browser probe with
+LiveView 1.2.0. The local Hex archive included the generated factory's
+source. A separate extraction with the default LiveView 1.2.15 lock
+passed 18 deployed-asset browser checks for DOM parity, forms, debounce,
+reconnect, native class commands, and listener cleanup.
+
 ## Decision and limits
 
 The compiler emits a factory for views containing inline SVG. It creates
