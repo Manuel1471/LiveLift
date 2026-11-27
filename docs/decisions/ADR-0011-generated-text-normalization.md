@@ -29,3 +29,8 @@ placeholders before reconciliation. A section is created only when a
 direct row renders. This preserves the browser's empty-table shape and
 keeps normal row reconciliation inside the existing section.
 [Table spike and browser checks](../implicit-table-body-spike.md).
+
+Inline SVG uses the same placement. A generated factory supplies the SVG
+namespace at node creation, so reconciliation can keep the original SVG
+nodes. Generated formatters adjust namespaced attributes and SVG text.
+[SVG spike and browser checks](../svg-dom-spike.md).

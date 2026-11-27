@@ -29,14 +29,25 @@ cases = [
   {"table", "preformatted cell", "<tr><td><pre>{@value}</pre></td></tr>", "\nfirst\r\nsecond"},
   {"table", "keyed row edits",
    ~S(<thead><tr><th>Item</th></tr></thead><tr :for={row <- @rows} id={row.id}><td><input value={row.label} /></td></tr>),
-   ""}
+   ""},
+  {"svg", "icon title", ~S(<title>{@value}</title><path d="M0 0L10 10" />), "Icon"},
+  {"svg", "gradient and reference",
+   ~S(<defs><lineargradient id="paint" gradientunits="userSpaceOnUse"><stop stop-color="red" /></lineargradient><path id="symbol" d="M0 0L10 10" /></defs><use xlink:href="#symbol" xml:lang="en" />),
+   ""},
+  {"svg", "conditional groups",
+   ~S(<g :if={@shown}><text xml:space="preserve">{@value}</text></g>), " Label "},
+  {"svg", "keyed groups", ~S(<g :for={row <- @rows} id={row.id}><text>{row.label}</text></g>), ""}
 ]
 
 fixtures =
   cases
   |> Enum.with_index()
   |> Enum.map(fn {{tag, name, body, value}, index} ->
-    source = "<#{tag}>#{body}</#{tag}>"
+    source =
+      if tag == "svg",
+        do: ~s(<svg viewbox="0 0 10 10" xmlns="http://www.w3.org/2000/svg">#{body}</svg>),
+        else: "<#{tag}>#{body}</#{tag}>"
+
     file = "preformatted_text_spike.heex"
     module = Module.concat(LiveLift.PreformattedTextSpike, "Fixture#{index}")
 
@@ -91,6 +102,8 @@ fixtures =
       name: "#{tag}: #{name}",
       tag: tag,
       check_row_edit: name == "keyed row edits",
+      check_svg_identity: name == "keyed groups",
+      check_svg_attribute: name == "gradient and reference",
       module: module |> Atom.to_string() |> String.replace_prefix("Elixir.", ""),
       state: state,
       html: render.(state),
@@ -102,6 +115,10 @@ modules = Enum.map(fixtures, &Module.concat([&1.module]))
 
 if Compiler.compile_registry([hd(modules)]) =~ "__liveLiftPrepareText" do
   raise "A literal-only view should not ship the dynamic text helper"
+end
+
+if Compiler.compile_registry([hd(modules)]) =~ "__liveLiftPrepareSvg" do
+  raise "An HTML-only view should omit the SVG helper"
 end
 
 explicit_table = Enum.find(fixtures, &(&1.name == "table: explicit body"))

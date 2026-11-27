@@ -10,7 +10,7 @@ defmodule LiveLift.Template do
   @native_dynamic_attributes ~w(class title aria-label value id data-live-lift-draft)
   @events ~w($click $server $input $change $submit)
   @void_tags ~w(area base br col embed hr img input link meta param source track wbr)
-  @forbidden_tags ~w(script iframe object embed base link meta style foreignobject animate animatemotion animatetransform set)
+  @forbidden_tags ~w(script iframe object embed base link meta style foreignobject animate animatecolor animatemotion animatetransform set)
 
   @spec compile(String.t(), String.t()) :: list(map())
   def compile(source, file \\ "nofile") when is_binary(source) do

@@ -286,27 +286,40 @@ function samePaths(paths, previous, current) {
   return paths.every((path) => sameValue(readPath(path, previous, true), readPath(path, current, true)));
 }
 
+function elementName(node) {
+  return node.name ?? node.tag.toLowerCase();
+}
+
+function rowKey(node, scope, keys) {
+  const key = evaluate(node.key, scope);
+  if (typeof key !== "string" && !Number.isSafeInteger(key)) throw new Error(":key must be a string or safe integer");
+  const keyString = String(key);
+  if (keys.has(keyString)) throw new Error(`Duplicate client list key: ${key}`);
+  keys.add(keyString);
+  return keyString;
+}
+
+function isHidden(node, scope) {
+  return node.if && [false, null].includes(evaluate(node.if, scope));
+}
+
 function hydrateKeyedRows(nodes, scope, root) {
   for (const node of nodes) {
     if (node.type !== "element") continue;
-    if (node.if && [false, null].includes(evaluate(node.if, scope))) continue;
+    if (isHidden(node, scope)) continue;
     if (node.for) {
       const items = evaluate(node.for.source, scope);
       if (!Array.isArray(items)) throw new Error(":for expects a list");
       const keys = new Set();
       const rows = new Map();
       for (const element of root.querySelectorAll("[id]")) {
-        if (element.tagName !== node.tag.toUpperCase()) continue;
+        if (element.localName !== elementName(node)) continue;
         const id = element.id;
         rows.set(id, rows.has(id) ? null : element);
       }
       for (const item of items) {
         const itemScope = {...scope, [node.for.var]: item};
-        const key = evaluate(node.key, itemScope);
-        if (typeof key !== "string" && !Number.isSafeInteger(key)) throw new Error(":key must be a string or safe integer");
-        const keyString = String(key);
-        if (keys.has(keyString)) throw new Error(`Duplicate client list key: ${key}`);
-        keys.add(keyString);
+        const keyString = rowKey(node, itemScope, keys);
         const row = rows.get(keyString);
         if (!row) continue;
         row.setAttribute("data-live-lift-key", keyString);
@@ -377,7 +390,7 @@ function renderNode(node, scope, views, stack, textOnly, previousChildren) {
         }
       }
       for (const element of scope.__root.querySelectorAll("[data-live-lift-key]")) {
-        if (element.tagName === node.tag.toUpperCase() &&
+        if (element.localName === elementName(node) &&
             element.getAttribute("data-live-lift-node-id") === node.node_id) {
           existing.set(element.getAttribute("data-live-lift-key"), element);
         }
@@ -385,17 +398,13 @@ function renderNode(node, scope, views, stack, textOnly, previousChildren) {
     }
     return items.flatMap((item) => {
       const itemScope = {...scope, [node.for.var]: item, [IN_ROW]: true};
-      const key = evaluate(node.key, itemScope);
-      if (typeof key !== "string" && !Number.isSafeInteger(key)) throw new Error(":key must be a string or safe integer");
-      const keyString = String(key);
-      if (keys.has(keyString)) throw new Error(`Duplicate client list key: ${key}`);
-      keys.add(keyString);
+      const keyString = rowKey(node, itemScope, keys);
       const priorItem = previous.get(keyString);
       if (existing.has(keyString) && previous.has(keyString) &&
           (Object.is(priorItem, item) || samePaths(plan.item, {...previousScope, [node.for.var]: priorItem}, itemScope))) {
         return reuseMarker(existing.get(keyString));
       }
-      return renderElement(node, itemScope, key, views, stack);
+      return renderElement(node, itemScope, keyString, views, stack);
     });
   }
   const current = previousChildren?.get(node);
@@ -405,8 +414,8 @@ function renderNode(node, scope, views, stack, textOnly, previousChildren) {
 }
 
 function renderElement(node, scope, key, views, stack, current) {
-  if (node.if && [false, null].includes(evaluate(node.if, scope))) return [];
-  const element = document.createElement(node.tag);
+  if (isHidden(node, scope)) return [];
+  const element = node.create?.() ?? document.createElement(node.tag);
   for (const attr of node.attrs) {
     if (attr.name === "data-live-lift-show") {
       element.setAttribute(attr.name, attr.value);
@@ -431,7 +440,7 @@ function renderElement(node, scope, key, views, stack, current) {
       element.setAttribute(attr.name, decodeEntities(attr.value));
     }
   }
-  if (key !== null) element.setAttribute("data-live-lift-key", String(key));
+  if (key !== null) element.setAttribute("data-live-lift-key", key);
   if (node.node_id !== null) element.setAttribute("data-live-lift-node-id", node.node_id);
   renderedTemplates.set(element, node);
   if (current) renderTargets.set(element, current);
@@ -508,7 +517,7 @@ function patchNode(current, next) {
     if (!next.hasAttribute(attr.name)) current.removeAttribute(attr.name);
   }
   for (const attr of next.attributes) {
-    if (current.getAttribute(attr.name) !== attr.value) current.setAttribute(attr.name, attr.value);
+    if (current.getAttribute(attr.name) !== attr.value) current.setAttributeNode(attr.cloneNode());
   }
   if (tag === "input") {
     if (next.hasAttribute("value")) {
@@ -575,6 +584,22 @@ function replay(actions, state, pending, timers) {
  * Runs user-defined client actions in a LiveView-owned page.
  * The app supplies its own HEEx and marks only the locally owned DOM subtree.
  */
+function bindEvents(hook, method) {
+  const element = hook.el;
+  if (hook.optimistic) {
+    element[method]("click", hook.onOptimisticClick, true);
+    element[method]("input", hook.onOptimisticChange, true);
+    element[method]("change", hook.onOptimisticChange, true);
+    element[method]("blur", hook.onOptimisticBlur, true);
+    element[method]("submit", hook.onOptimisticSubmit, true);
+  } else {
+    element[method]("click", hook.onClick);
+  }
+  element[method]("input", hook.onInput);
+  element[method]("change", hook.onChange);
+  element[method]("submit", hook.onSubmit);
+}
+
 export function createClientHook(views) {
   const imports = new WeakMap();
 
@@ -978,17 +1003,8 @@ export function createClientHook(views) {
 
       if (this.optimistic) {
         view.setup?.(this, validateState, validateEventParams);
-        this.el.addEventListener("click", this.onOptimisticClick, true);
-        this.el.addEventListener("input", this.onOptimisticChange, true);
-        this.el.addEventListener("change", this.onOptimisticChange, true);
-        this.el.addEventListener("blur", this.onOptimisticBlur, true);
-        this.el.addEventListener("submit", this.onOptimisticSubmit, true);
-      } else {
-        this.el.addEventListener("click", this.onClick);
       }
-      this.el.addEventListener("input", this.onInput);
-      this.el.addEventListener("change", this.onChange);
-      this.el.addEventListener("submit", this.onSubmit);
+      bindEvents(this, "addEventListener");
       if (!serverRendered || refresh) this.render(this.state, null);
     },
 
@@ -1003,16 +1019,8 @@ export function createClientHook(views) {
         this.timers?.clear();
         for (const entry of this.debouncedChanges.values()) clearTimeout(entry.timer);
         this.debouncedChanges.clear();
-        this.el.removeEventListener("click", this.onOptimisticClick, true);
-        this.el.removeEventListener("input", this.onOptimisticChange, true);
-        this.el.removeEventListener("change", this.onOptimisticChange, true);
-        this.el.removeEventListener("blur", this.onOptimisticBlur, true);
-        this.el.removeEventListener("submit", this.onOptimisticSubmit, true);
       }
-      this.el.removeEventListener("click", this.onClick);
-      this.el.removeEventListener("input", this.onInput);
-      this.el.removeEventListener("change", this.onChange);
-      this.el.removeEventListener("submit", this.onSubmit);
+      bindEvents(this, "removeEventListener");
     },
 
     disconnected() {

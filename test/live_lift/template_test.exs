@@ -504,7 +504,7 @@ defmodule LiveLift.TemplateTest do
       Template.compile(~s(<svg xml:base="/assets/"></svg>), "view.ex")
     end
 
-    for tag <- ~w(base meta link style foreignObject animate) do
+    for tag <- ~w(base meta link style foreignObject animate animateColor) do
       assert_raise ArgumentError, ~r/unsafe client template tag/, fn ->
         source = if tag in ~w(base meta link), do: "<#{tag} />", else: "<#{tag}></#{tag}>"
         Template.compile(source, "view.ex")

@@ -734,6 +734,10 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   implícito de Phoenix al reordenar, vaciar y restaurar la lista. El
   editor conserva valor, foco y selección al mover su fila.
   [Spike y comprobaciones](docs/implicit-table-body-spike.md).
+- **Verificado:** Los SVG en HEEx conservan sus nombres y atributos
+  durante las actualizaciones. Los grupos mantienen su identidad al
+  reordenarse por clave.
+  [Spike y comprobaciones](docs/svg-dom-spike.md).
 - **Verificado:** El `textarea` conserva valor editado, foco y selección
   cuando el valor por defecto sigue igual. Un cambio real del valor se
   aplica al control. [Pruebas de edición](docs/preformatted-text-spike.md#textarea-edits-and-state-transitions).

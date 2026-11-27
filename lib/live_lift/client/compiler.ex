@@ -588,6 +588,9 @@ defmodule LiveLift.Client.Compiler do
   @table_source Path.expand("../../../assets/js/live_lift/table_sections.js", __DIR__)
   @external_resource @table_source
   @table_runtime File.read!(@table_source)
+  @svg_source Path.expand("../../../assets/js/live_lift/svg_elements.js", __DIR__)
+  @external_resource @svg_source
+  @svg_runtime File.read!(@svg_source)
 
   @spec compile_module(module()) :: String.t()
   def compile_module(module) do
@@ -696,30 +699,37 @@ defmodule LiveLift.Client.Compiler do
 
   defp template_formatters(template) do
     [
-      {"__liveLiftPrepareText", @text_runtime, &preformatted_bindings?/2},
+      {"__liveLiftPrepareText", @text_runtime, &normalized_text_bindings?/3},
       {"__liveLiftPrepareTables", @table_runtime,
-       fn tag, children ->
+       fn tag, children, _svg ->
          tag == "table" and Enum.any?(children, &match?(%{tag: "tr"}, &1))
-       end}
+       end},
+      {"__liveLiftPrepareSvg", @svg_runtime, fn tag, _children, _svg -> tag == "svg" end}
     ]
-    |> Enum.filter(fn {_name, _source, predicate} -> template_matches?(template, predicate) end)
+    |> Enum.filter(fn {_name, _source, predicate} ->
+      template_matches?(template, predicate, false)
+    end)
     |> Enum.map(fn {name, source, _predicate} -> {name, source} end)
   end
 
-  defp template_matches?(nodes, predicate) when is_list(nodes) do
+  defp template_matches?(nodes, predicate, in_svg?) when is_list(nodes) do
     Enum.any?(nodes, fn
       %{tag: tag, children: children} ->
-        predicate.(tag, children) or template_matches?(children, predicate)
+        tag = String.downcase(tag, :ascii)
+        svg? = in_svg? or tag == "svg"
+
+        predicate.(tag, children, svg?) or
+          template_matches?(children, predicate, svg? and tag not in ~w(title desc))
 
       _ ->
         false
     end)
   end
 
-  defp template_matches?(_nodes, _predicate), do: false
+  defp template_matches?(_nodes, _predicate, _in_svg?), do: false
 
-  defp preformatted_bindings?(tag, children) do
-    tag in ~w(pre textarea) and Enum.any?(children, &(&1.type == "binding")) and
+  defp normalized_text_bindings?(tag, children, svg?) do
+    (svg? or tag in ~w(pre textarea)) and Enum.any?(children, &(&1.type == "binding")) and
       Enum.all?(children, &(&1.type in ~w(text binding element)))
   end
 

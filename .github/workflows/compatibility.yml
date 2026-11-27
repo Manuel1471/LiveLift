@@ -37,7 +37,7 @@ jobs:
       - name: Install browsers
         run: npx playwright install chromium firefox webkit --with-deps
         working-directory: bench
-      - name: Verify multiline text, textarea and table parity on the pinned release
+      - name: Verify browser parity for text, tables and SVG on the pinned release
         run: node bench/preformatted_text_spike.mjs --verify
       - name: Verify the pinned LiveView in a fresh Phoenix app
         env:

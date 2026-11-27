@@ -1,19 +1,21 @@
-function __liveLiftPrepareText(nodes) {
+function __liveLiftPrepareText(nodes, inSvg = false) {
   for (const node of nodes) {
     if (node.type !== "element") continue;
-    if ((node.tag === "pre" || node.tag === "textarea") &&
+    const tag = node.tag.toLowerCase();
+    const svg = inSvg || tag === "svg";
+    const preformatted = tag === "pre" || tag === "textarea";
+    if ((preformatted || svg) &&
         node.children.some((child) => child.type === "binding") &&
         node.children.every((child) => ["text", "binding", "element"].includes(child.type))) {
-      node.format = (element) => __liveLiftNormalizeText(element, node.children, node.tag === "textarea");
+      node.format = (element) => __liveLiftNormalizeText(element, node.children, tag === "textarea", preformatted);
     }
-    __liveLiftPrepareText(node.children);
+    __liveLiftPrepareText(node.children, svg && tag !== "title" && tag !== "desc");
   }
   return nodes;
 }
 
-function __liveLiftNormalizeText(element, children, textarea) {
+function __liveLiftNormalizeText(element, children, textarea, leading) {
   let cursor = element.firstChild;
-  let leading = true;
   let previousCR = false;
   for (const child of children) {
     if (child.type === "element") {

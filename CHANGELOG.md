@@ -14,6 +14,8 @@
   binding evaluates to `nil`, `false`, or `true`.
 - Match the browser-generated `tbody` when a native HEEx table contains
   direct rows, including when keyed rows move or a list becomes empty.
+- Preserve inline SVG namespaces, attribute names, and keyed nodes during
+  native HEEx updates.
 
 ## 0.1.0-rc.2
 

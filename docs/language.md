@@ -61,6 +61,10 @@ Use an explicit `tbody` to define separate row groups. A table with direct
 `tr` children gets the implicit `tbody` the browser would create from
 Phoenix's initial HTML. The implicit section disappears when no direct
 rows are rendered.
+Inline SVG icons and drawings keep their SVG element and attribute names
+during client updates. Template expression and attribute restrictions
+still apply inside SVG. Keep SVG animation and `foreignObject` on the
+server.
 Native `~H` may call a local function component (`<.badge label={@label} />`)
 defined in the same LiveComponent with one literal `~H` body and explicit
 props. Named props may end in `?` or `!`, as in `invalid?={@invalid}` in
