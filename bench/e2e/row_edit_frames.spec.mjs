@@ -1,6 +1,11 @@
 import {expect, test} from "@playwright/test";
 import {gotoLiveLift} from "./support.mjs";
 
+const netlog = process.env.LIVE_LIFT_CHROMIUM_NETLOG;
+if (netlog) {
+  test.use({launchOptions: {args: [`--log-net-log=${netlog}`]}});
+}
+
 const jsonBytes = (value) => Buffer.byteLength(JSON.stringify(value));
 
 function summarize(bytes) {
@@ -23,8 +28,15 @@ test("measure native row edit WebSocket payloads", async ({page, browserName}) =
   const serverOnly = process.env.LIVE_LIFT_DEMO_SERVER_ONLY === "1";
 
   for (const rows of [100, 1_000]) {
+    let textFrames = 0;
     const opened = page.waitForEvent("websocket", {
-      predicate: (socket) => new URL(socket.url()).pathname === "/live/websocket",
+      predicate: (socket) => {
+        if (new URL(socket.url()).pathname !== "/live/websocket") return false;
+        if (netlog) socket.on("framereceived", ({payload}) => {
+          if (typeof payload === "string") textFrames++;
+        });
+        return true;
+      },
     });
     await gotoLiveLift(page, `/native-list?rows=${rows}`);
     const socket = await opened;
@@ -34,10 +46,12 @@ test("measure native row edit WebSocket payloads", async ({page, browserName}) =
     const input = root.locator(`#row-${rows / 2} input[name="label"]`);
     await expect(root.locator("li")).toHaveCount(rows);
     const samples = [];
+    const responseFrames = [];
     const warmups = 5;
 
     for (let index = 0; index < warmups + 25; index++) {
       let reference;
+      let frameNumber;
       const sent = socket.waitForEvent("framesent", {
         predicate: ({payload}) => {
           if (typeof payload !== "string") return false;
@@ -51,7 +65,11 @@ test("measure native row edit WebSocket payloads", async ({page, browserName}) =
         predicate: ({payload}) => {
           if (typeof payload !== "string") return false;
           const [, ref, topic, event] = JSON.parse(payload);
-          return reference !== undefined && ref === reference && topic.startsWith("lv:") && event === "phx_reply";
+          if (reference === undefined || ref !== reference || !topic.startsWith("lv:") || event !== "phx_reply") {
+            return false;
+          }
+          frameNumber = textFrames;
+          return true;
         },
       });
       const label = `Edited ${String(index).padStart(3, "0")}`;
@@ -81,11 +99,15 @@ test("measure native row edit WebSocket payloads", async ({page, browserName}) =
         replySnapshot: replyState === undefined ? 0 : Buffer.byteLength(replyState),
         escapedSnapshot: snapshot && containsSnapshot(patch, escaped) ? Buffer.byteLength(escaped) : 0,
       });
+      if (netlog && index >= warmups) responseFrames.push([frameNumber, Buffer.byteLength(response.payload)]);
     }
 
     const bytes = Object.fromEntries(Object.keys(samples[0]).map((name) => [
       name, summarize(samples.map((sample) => sample[name])),
     ]));
-    console.log(JSON.stringify({rows, serverOnly, warmups, samples: samples.length, bytes}));
+    console.log(JSON.stringify({
+      rows, serverOnly, warmups, samples: samples.length, bytes,
+      ...(netlog ? {responseFrames} : {}),
+    }));
   }
 });

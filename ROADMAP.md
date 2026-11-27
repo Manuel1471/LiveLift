@@ -876,6 +876,10 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   110.215 bytes de JSON con LiveLift y 157 con LiveView solo. El mismo
   estado aparece en la confirmación y como atributo escapado en el diff.
   [Medición de mensajes WebSocket](docs/row-edit-websocket-spike.md).
+- **Medido:** Con compresión WebSocket negociada, la misma respuesta de
+  1.000 filas ocupó entre 11.197 y 11.198 bytes en las medianas de dos
+  corridas de LiveLift. LiveView solo ocupó 11 bytes a la mediana.
+  [Medición de compresión](docs/row-edit-websocket-spike.md#negotiated-compression).
 - **Verificado localmente:** El demo conserva los mapas del compilador
   para desarrollo y limpia los mapas de los assets públicos antes de
   que Phoenix genere el manifiesto de producción.
