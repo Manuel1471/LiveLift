@@ -32,7 +32,9 @@ real phone would see. It keeps the current snapshots, timer semantics,
 revision handling, and recovery behavior intact.
 
 See the [validation report](progress/state-validation-optimization.md)
-for the paired comparisons and reproductions.
+for the paired comparisons and reproductions. The
+[WebSocket payload spike](row-edit-websocket-spike.md) measures the
+serialized reply and LiveView diff for the same edit in both modes.
 
 ## Review baseline follow-up
 

@@ -116,6 +116,9 @@ covers versioning, deprecations, and the public verification commands.
    their denominator. Use the same Phoenix telemetry spans in both modes
    for a comparable measure of server work.
    [Telemetry and browser measurement](telemetry.md#baseline-before-migration).
+   If the interaction sends large snapshots, compare application payload
+   bytes per event in both modes.
+   [WebSocket payload benchmark](https://github.com/Manuel1471/LiveLift/blob/main/docs/row-edit-websocket-spike.md).
 3. **Exercise reconnect and rollback.** In staging, interrupt the connection
    during an edit and check the final visible state after reconnect.
    Disable the opt-in with the
