@@ -41,6 +41,7 @@ A connected edit at 1,000 rows exceeded a 16.7 ms frame at p95 under
 4× slowdown. Both runs preserved input identity and focus. The snapshot
 column measures serialized state inside the hook and can differ from
 bytes transferred over the socket.
+[Follow-up optimization and paired edit timings](../state-validation-profile-spike.md#review-baseline-follow-up).
 
 ## Repeated 1,000-row comparison
 

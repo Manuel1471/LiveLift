@@ -19,6 +19,11 @@
 - Keep the rendered option selected when a native `select` adds, removes,
   or reorders options.
 
+### Performance
+
+- Reduce browser allocations when validating client state and rendering
+  keyed loops.
+
 ## 0.1.0-rc.2
 
 ### Added

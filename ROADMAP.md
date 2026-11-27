@@ -867,6 +867,11 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   limitar la CPU. El p95 de edición conectada superó un frame al
   limitar la CPU a 4×.
   [Resultados y método](docs/progress/7-review-performance.md).
+- **Medido:** Reutilizar el contexto de cada bucle y reducir asignaciones
+  en la validación dejó el p95 de edición local de 1.000 filas en 13,5 y
+  14,9 ms en dos corridas a 4×. La confirmación sigue dependiendo del
+  procesamiento de la respuesta de LiveView.
+  [Perfil y comparación](docs/state-validation-profile-spike.md#review-baseline-follow-up).
 - **Verificado localmente:** El demo conserva los mapas del compilador
   para desarrollo y limpia los mapas de los assets públicos antes de
   que Phoenix genere el manifiesto de producción.

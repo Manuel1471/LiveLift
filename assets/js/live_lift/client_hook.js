@@ -67,15 +67,15 @@ function validateValue(value, path, depth, budget) {
     return;
   }
   if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
-    const entries = Object.entries(value);
-    if (entries.length > MAX_MAP_FIELDS) throw new Error(`LiveLift map field limit exceeded at ${path}`);
+    const keys = Object.keys(value);
+    if (keys.length > MAX_MAP_FIELDS) throw new Error(`LiveLift map field limit exceeded at ${path}`);
     charge(budget, 1, 0, path);
-    for (const [key, item] of entries) {
+    for (const key of keys) {
       if (!SAFE_KEY.test(key) || RESERVED_KEYS.has(key)) {
         throw new Error(`Unsafe LiveLift state key at ${path}: ${key}`);
       }
       charge(budget, 0, key.length, path);
-      validateValue(item, `${path}.${key}`, depth + 1, budget);
+      validateValue(value[key], `${path}.${key}`, depth + 1, budget);
     }
     return;
   }
@@ -84,7 +84,7 @@ function validateValue(value, path, depth, budget) {
 
 function isFloat(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) &&
-    Object.keys(value).length === 1 && Object.hasOwn(value, FLOAT_TAG);
+    Object.hasOwn(value, FLOAT_TAG) && Object.keys(value).length === 1;
 }
 
 function validateState(state) {
@@ -374,6 +374,8 @@ function renderNode(node, scope, views, stack, textOnly, previousChildren) {
   if (node.for) {
     const items = evaluate(node.for.source, scope);
     if (!Array.isArray(items)) throw new Error(":for expects a list");
+    // Each row consumes the loop scope synchronously.
+    const itemScope = {...scope, [node.for.var]: null, [IN_ROW]: true};
     const keys = new Set();
     const plan = scope[IN_ROW] ? null : dependencyPlan(node);
     const previousScope = {state: scope.__previousState};
@@ -397,7 +399,7 @@ function renderNode(node, scope, views, stack, textOnly, previousChildren) {
       }
     }
     return items.flatMap((item) => {
-      const itemScope = {...scope, [node.for.var]: item, [IN_ROW]: true};
+      itemScope[node.for.var] = item;
       const keyString = rowKey(node, itemScope, keys);
       const priorItem = previous.get(keyString);
       if (existing.has(keyString) && previous.has(keyString) &&
