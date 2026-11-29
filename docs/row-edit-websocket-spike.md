@@ -147,8 +147,8 @@ slowdown leaves the server scheduler unthrottled.
 All eight profiles preserved focus and input identity. The server used
 18–22% more CPU in the paired 4× runs with compression enabled. The
 acknowledgment results showed no consistent latency improvement over
-loopback. These measurements leave performance on bandwidth-limited
-links and under concurrent traffic open.
+loopback. The [paced link run](#bandwidth-limited-edits) measures the
+download-limited case separately.
 
 For each extraction, deploy the assets before starting Phoenix. Use an
 unused local port and configure Playwright to reuse that server. This
@@ -169,4 +169,67 @@ for rate in 1 4; do
   ps -p "$server_pid" -o time=
 done
 kill -TERM "$server_pid"
+```
+
+## Bandwidth-limited edits
+
+On 2026-11-27, the same two `7ce2b01` extractions used independent
+Phoenix and Chromium processes for each run. A loopback TCP forwarder
+paced downstream bytes at 500,000 B/s per connection. The upstream
+direction ran at its normal loopback rate. The forwarder sleeps before
+sending each chunk of up to 8,192 bytes. Both variants ran with Chromium
+at 1× CPU. The first pair ran the default build first and the second
+pair ran the compressed build first.
+
+For calibration, both builds returned a 1,012,218-byte HTTP response.
+It took about 17 ms directly and 2.20 s through the forwarder, an
+effective application rate of about 461 kB/s for that response.
+Separate Chromium frame captures through the same forwarder verified
+the extension and the 1,000-row median reply payloads of 110,215 bytes
+uncompressed and 11,198 bytes compressed.
+
+All four profile runs passed and preserved focus and input identity.
+The table gives median / p95 milliseconds for the same 100 timed edits
+per row count in each run. The runs were paired in default, compressed,
+compressed, default order.
+
+| Run | Mode | Rows | Local edit | Acknowledgment |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | Default | 100 | 0.8 / 1.0 | 29.3 / 30.2 |
+| 2 | Deflate | 100 | 0.3 / 0.4 | 2.8 / 3.9 |
+| 3 | Deflate | 100 | 0.3 / 0.4 | 2.8 / 3.8 |
+| 4 | Default | 100 | 0.7 / 1.0 | 29.2 / 30.5 |
+| 1 | Default | 1,000 | 5.6 / 6.3 | 282.3 / 285.3 |
+| 2 | Deflate | 1,000 | 2.9 / 3.1 | 43.4 / 58.6 |
+| 3 | Deflate | 1,000 | 2.9 / 3.4 | 43.3 / 60.0 |
+| 4 | Default | 1,000 | 5.7 / 6.4 | 281.6 / 283.7 |
+
+On this paced link, compression reduced the median acknowledgment delay
+for 1,000 rows from roughly 282 ms to 43 ms. This includes transfer,
+server work and browser reconciliation. It does not isolate the cost of
+compression or predict a production network. The local edit timer also
+changed, so these runs cannot attribute all observed latency to transfer.
+The unpaced CPU measurements above show the server cost. Concurrent
+clients, upstream limits and real network variability remain unmeasured.
+
+Each profile uses ten warmups and 100 timed edits at each list size.
+The timers start after the page mounts. Profiling and frame capture
+run separately from the timed samples.
+
+Start the demo on port 4072 as shown in the preceding section. Start
+the forwarder before running Playwright and stop both processes after
+the measurement. The Playwright config uses the forwarded port and
+reuses the running server.
+
+```sh
+python3 bench/loopback_rate_limit.py --listen-port 4073 --target-port 4072 \
+  --download-bps 500000
+```
+
+```sh
+sed 's/4031/4073/g; s/reuseExistingServer: false/reuseExistingServer: true/' \
+  bench/playwright.config.mjs > bench/playwright.paced.config.mjs
+LIVE_LIFT_TEST_DEPLOY=1 LIVE_LIFT_BENCH=1 npm run e2e --prefix bench -- \
+  --config playwright.paced.config.mjs --project=chromium \
+  bench/e2e/row_edit_profile.spec.mjs --grep '1x CPU'
 ```

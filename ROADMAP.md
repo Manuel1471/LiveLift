@@ -883,6 +883,11 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   tiempo de CPU del servidor durante el perfil. La latencia local de
   confirmación no mostró una mejora consistente.
   [Bytes, CPU y latencia](docs/row-edit-websocket-spike.md#compression-cpu-and-latency).
+- **Medido:** Con el enlace descendente local limitado a unos 461 kB/s,
+  la confirmación de una edición en 1.000 filas bajó de una mediana de
+  aproximadamente 282 ms sin compresión a 43 ms con compresión en dos
+  pares de corridas. Son resultados del fixture, no de una red real.
+  [Método y resultados](docs/row-edit-websocket-spike.md#bandwidth-limited-edits).
 - **Verificado localmente:** El demo conserva los mapas del compilador
   para desarrollo y limpia los mapas de los assets públicos antes de
   que Phoenix genere el manifiesto de producción.
