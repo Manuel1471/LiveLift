@@ -786,6 +786,10 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   su propia fábrica de hooks y ruta de WebSocket. El instalador detecta
   la fábrica y deja intactos los tres archivos de integración.
   [Prueba de la app consumidora](docs/progress/7-custom-consumer.md).
+- **Verificado localmente:** Una app Phoenix nueva instaló el paquete
+  Hex local con Igniter, compiló y desplegó assets, predijo y confirmó
+  eventos en Chromium, Firefox y WebKit, y volvió a LiveView al revertir
+  la marca. [Comando y límites](docs/progress/7-package-consumer.md).
 - **Verificado localmente:** El navegador rechaza sustitutos UTF-16 sin
   pareja antes de predecir o enviar eventos. Los validadores y compiladores
   rechazan claves con un salto de línea final y conservan emoji e
