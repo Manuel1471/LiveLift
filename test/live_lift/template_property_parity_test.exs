@@ -5,6 +5,22 @@ defmodule LiveLift.TemplatePropertyParityTest do
   alias LiveLift.Template.FallbackParser
   alias LiveLift.Template.Parser
 
+  test "static attribute entities keep Phoenix values after client rendering" do
+    sources = [
+      ~S(<a href="/docs?page=1&copy=plain">Docs</a>),
+      ~S(<a href="/docs?page=1&amp;copy=plain">Docs</a>),
+      ~S(<a title="&not=plain &amp; more" href="/docs">Docs</a>)
+    ]
+
+    cases =
+      Enum.map(sources, fn source ->
+        tree = Template.compile_liveview(source, "attribute_entities.ex", [])
+        %{tree: tree, state: %{}, html: render_html(tree, %{})}
+      end)
+
+    assert_dom_parity(cases)
+  end
+
   test "1,000 generated template states match server and browser DOM" do
     item =
       StreamData.fixed_map(%{

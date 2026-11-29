@@ -1,9 +1,9 @@
 # Phase 7 — Check the shared runtime size in CI
 
-CI checks the authorized 8,224-byte budget after installing the demo's pinned
+CI checks the authorized 8,288-byte budget after installing the demo's pinned
 esbuild binary. The Python script minifies the shared `client_hook.js`
 as ES2022 ESM, compresses its output at gzip level 9 with a fixed
-timestamp, and exits with an error if it exceeds 8,224 bytes. The test
+timestamp, and exits with an error if it exceeds 8,288 bytes. The test
 matrix must pass before the Hex publishing job runs.
 
 This measurement uses the shared hook. App code, generated view chunks
@@ -33,3 +33,13 @@ On 2026-11-28, the maintainer authorized raising the cap from 8,192 to
 hook measured 8,218 gzip bytes with esbuild 0.25.4 and the same command. The check
 continues to fail if a later change exceeds the new cap. Earlier
 measurements above remain tied to their original cap.
+
+On 2026-11-29 the maintainer authorized a further cap of 8,288 bytes so
+static HTML attributes can be decoded in attribute context. The old hook
+changed a literal URL containing `&copy=plain` after the first client render.
+The regression is in `bench/e2e/static_attribute_entities.spec.mjs` and the
+reason is recorded in `docs/static-attribute-entity-spike.md`. The candidate
+measures 8,261 gzip bytes with esbuild 0.25.4, Python 3.9 and zlib on macOS
+ARM64, leaving 27 bytes under the new cap. The earlier 8,224-byte cap rejected
+this correction. The build check still fails when the candidate exceeds the
+authorized cap.

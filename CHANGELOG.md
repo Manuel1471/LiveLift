@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Preserve literal URL parameters such as `&copy=plain` when a client
+  render recreates a static HTML attribute.
 - Reject malformed UTF-16 in browser state and event parameters before
   prediction, and require exact ASCII keys in validators and compilers.
 - Match the browser's handling of a literal leading line break in `pre`

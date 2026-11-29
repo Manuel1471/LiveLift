@@ -10,7 +10,7 @@ const OFFLINE_ACTION_MAX_AGE_MS = 30_000;
 const FLOAT_TAG = "$live_lift_float";
 const FLOAT_TEXT = /^-?(?:0|[1-9]\d*)\.(?:\d+)(?:e-?\d+)?$/;
 const encoder = new TextEncoder();
-const decodedEntities = new Map();
+const decodedEntities = new WeakMap();
 
 function utf8Length(value) {
   if (/[\uD800-\uDFFF]/u.test(value)) throw new Error("Invalid LiveLift Unicode");
@@ -29,14 +29,15 @@ function showStatus(element, message) {
   }
 }
 
-function decodeEntities(value) {
-  if (!decodedEntities.has(value)) {
-    const decoder = document.createElement("span");
-    // Input is a compile-time literal template; dynamic values never use innerHTML.
-    decoder.innerHTML = value;
-    decodedEntities.set(value, decoder.textContent);
+function decodeEntities(node, attribute) {
+  if (!decodedEntities.has(node)) {
+    const decoder = document.createElement("i");
+    // Parse compile-time literals in their HTML context. Escape quotes to keep
+    // an attribute literal inside the wrapper's attribute.
+    decoder.innerHTML = attribute ? `<a id="${node.value.replace(/"/g, "&quot;")}">` : node.value;
+    decodedEntities.set(node, attribute ? decoder.firstChild.id : decoder.textContent);
   }
-  return decodedEntities.get(value);
+  return decodedEntities.get(node);
 }
 
 function charge(budget, nodes, bytes, path) {
@@ -358,7 +359,7 @@ function reuseMarker(element) {
 
 function renderNode(node, scope, views, stack, textOnly, previousChildren) {
   if (node.type === "text") {
-    return [document.createTextNode(decodeEntities(node.value))];
+    return [document.createTextNode(decodeEntities(node))];
   }
   if (node.type === "binding") {
     if (textOnly) return [document.createTextNode(display(evaluate(node.expr, scope)))];
@@ -444,7 +445,7 @@ function renderElement(node, scope, key, views, stack, current) {
       element.toggleAttribute(attr.name, value === true);
       element[attr.name] = value === true;
     } else {
-      element.setAttribute(attr.name, decodeEntities(attr.value));
+      element.setAttribute(attr.name, decodeEntities(attr, true));
     }
   }
   if (key !== null) element.setAttribute("data-live-lift-key", key);

@@ -21,7 +21,7 @@
   restore server-only rendering for new mounts. Active clients reload after
   their next synchronized marked event receives the disabled reply. The [security model](security.md) documents the trust
   boundary and internal XSS review.
-- **Performance.** CI checks the shared hook against the current 8,224-byte budget.
+- **Performance.** CI checks the shared hook against the current 8,288-byte budget.
   With the offline expiry notice it measured 8,192 bytes gzip on macOS
   and Linux. The [expiry check](https://github.com/Manuel1471/LiveLift/blob/main/docs/offline-expiry-browser-spike.md)
   covers reconnect behavior and the size measurement. The

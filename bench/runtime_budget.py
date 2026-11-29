@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 
 
-BUDGET_BYTES = 8_224
+BUDGET_BYTES = 8_288
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = "assets/js/live_lift/client_hook.js"
 

@@ -677,6 +677,10 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   servidor y hook: 64 campos, 65.536 bytes UTF-8 y cuatro niveles; ambos
   rechazan el siguiente valor antes de ejecutar la acción.
   [Pruebas y límites](docs/progress/7-event-parameter-boundaries.md).
+- **Verificado:** El hook conserva el valor de atributos estáticos que
+  contienen entidades HTML ambiguas, incluido un enlace con `&copy=plain`,
+  después del primer render en Chromium, Firefox y WebKit.
+  [Spike y reproducción](docs/static-attribute-entity-spike.md).
 - **Verificado:** Corpus HEEx nativo con 1,040 casos de paridad de DOM y
   128 casos rechazados comprobados por ambos parsers. Cubre condiciones,
   listas, componentes, slots, comandos JS, eventos y formularios.
@@ -877,7 +881,7 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   [Spike de temporizadores en navegador](docs/browser-timer-delay-spike.md).
 - **Verificado localmente:** El control que ejecuta CI mide el hook
   compartido con esbuild y gzip y falla al superar el límite autorizado
-  de 8.224 bytes. [Evidencia y comando](docs/progress/7-runtime-budget.md).
+  de 8.288 bytes. [Evidencia y comando](docs/progress/7-runtime-budget.md).
 - **Medido:** La revisión `b01165c` pasó los 11 benchmarks optativos con
   assets de producción. En cuatro corridas comparadas, las operaciones
   locales de 1.000 filas quedaron dentro de un frame en Chromium sin
