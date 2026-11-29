@@ -673,6 +673,17 @@ compartido quedó en 8,179 bytes gzip.
 
 Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la fase.
 
+| Puerta abierta | Estado actual | Evidencia que falta |
+|---|---|---|
+| Cobertura HEEx | Corpus diferencial verificado para las formas enumeradas abajo | Delimitar y comprobar las formas restantes sin afirmar cobertura de HEEx arbitrario |
+| Operabilidad con lector de pantalla | Teclado y axe verificados en tres navegadores | Sesión manual con tecnología asistiva y resultado registrado |
+| Compatibilidad programada con LiveView `main` | Carril tras push y reproducción local verificados | Primera ejecución programada de GitHub Actions con revisión upstream registrada |
+| Revisión de seguridad independiente | Modelo de amenazas, pruebas internas y paquete de revisión preparados | Informe de un revisor independiente sobre un candidato identificable y resolución de hallazgos |
+
+Las comprobaciones locales posteriores se registran abajo sin cerrar estas
+puertas por sí solas. [Criterios de 1.0](#criterios-para-10) se evalúan después
+de la fase 7.
+
 - **Verificado:** Modelo de amenazas y revisión interna de los dos usos de
   `innerHTML`. Chromium, Firefox y WebKit cargaron los módulos bajo una CSP
   sin `unsafe-eval` ni scripts inline. Pasaron las acciones locales, las
@@ -948,11 +959,13 @@ La revisión independiente sigue pendiente.
 
 ## Criterios para 1.0
 
-- API congelada durante al menos un ciclo de LiveView.
-- Cero diferencias en el arnés de paridad.
-- Al menos dos aplicaciones reales en producción, no solo el demo.
-- Auditoría de seguridad externa o, como mínimo, revisión cruzada.
-- Documentación entendible en una o dos lecturas para quien conoce LiveView.
+| Criterio existente | Estado | Evidencia para cerrarlo |
+|---|---|---|
+| API congelada durante al menos un ciclo de LiveView | Abierto; baseline de API y pruebas con versiones fijadas | Comparar la superficie pública y la compatibilidad tras el siguiente ciclo estable de LiveView |
+| Cero diferencias en el arnés de paridad | Verificado localmente en el candidato actual; cierre pendiente | Repetir el arnés sobre el commit propuesto para 1.0 y registrar SHA y resultados |
+| Al menos dos aplicaciones reales en producción, no solo el demo | Abierto; cero despliegues acreditados | Dos informes de aplicaciones independientes con integración, operación y reversión |
+| Auditoría de seguridad externa o, como mínimo, revisión cruzada | Abierto; revisiones internas y paquete de revisión preparados | Informe sobre el candidato final y resolución de sus hallazgos |
+| Documentación entendible en una o dos lecturas para quien conoce LiveView | Abierto; guía y reversión automatizada verificadas | Prueba de instalación y reversión por desarrolladores ajenos al proyecto, con problemas y correcciones registrados |
 
 La [referencia de API para 1.0](docs/progress/1.0-api-baseline.md) fija el
 commit que se puede revisar y el contrato documentado que se debe comparar
