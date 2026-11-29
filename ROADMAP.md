@@ -431,10 +431,14 @@ de una acción al entregar la secuencia 2 antes que la 1. La primera entrega
 de esta fase debe distinguir una secuencia faltante de un duplicado y
 reintentar sin ejecutar dos veces un handler.
 
-- **Previo:** El evento viaja por el canal normal de LiveView; el servidor ejecuta el mismo
+- **Verificado:** El evento viaja por LiveView; el servidor ejecuta el mismo
   `handle_event` sobre **sus propios assigns**.
-- **Previo:** Si el resultado difiere de la predicción, parche versionado con el estado
-  autoritativo; el cliente reaplica las acciones pendientes.
+  [Contrato](docs/sync.md#follow-an-optimistic-click) ·
+  [Prueba del handler](test/live_lift/component_test.exs).
+- **Verificado:** Una corrección envía el snapshot autoritativo con revisión;
+  el cliente reaplica en orden las acciones pendientes.
+  [Contrato](docs/sync.md#follow-an-optimistic-click) ·
+  [Pruebas del hook](assets/js/live_lift/client_hook.test.js).
 - **Hecho:** Confirmación de secuencia contigua, detección de huecos y
   reintentos ordenados. El servidor no ejecuta duplicados y conserva la
   confirmación al recibir eventos LiveView sin secuencia. Chromium, Firefox y
@@ -445,7 +449,9 @@ reintentar sin ejecutar dos veces un handler.
   conserva su snapshot y descarta acciones enviadas al anterior. Las acciones
   creadas sin conexión caducan a los 30 segundos y la cola se conserva mientras
   el hook siga montado.
-- **Previo:** Límites de tamaño de estado, listas y parámetros.
+- **Verificado:** Límites de tamaño de estado, listas y parámetros en ambos
+  lados. [Contrato](docs/native-livecomponent.md#event-limits-and-reconciliation) ·
+  [Pruebas de parámetros](docs/progress/7-event-parameter-boundaries.md).
 - **Hecho:** `:reconnect_conflict` permite reproducir acciones nunca enviadas
   o descartarlas tras un montaje nuevo.
 
@@ -481,8 +487,9 @@ midió 54,545 bytes gzip con LiveLift y 47,351 bytes sin LiveLift.
   [spike de assets](docs/island-loading-spike.md) verificó los chunks
   digeridos. Los tres navegadores confirmaron la descarga por ruta, la
   interacción durante una espera y el error de descarga.
-- **Previo:** Benchmarks en navegador real, no solo en linkedom (contador nativo en
-  Chromium, con latencia simulada y comandos reproducibles).
+- **Verificado:** Benchmark del contador nativo en Chromium con 75 ms de
+  latencia simulada, dos corridas y comandos reproducibles.
+  [Método y resultados](docs/progress/6-event-telemetry.md#browser-measurement).
 
 La omisión de renders sin cambios ya funciona para acciones y respuestas
 autoritativas. Las filas con clave que dependen solo del elemento conservan su
