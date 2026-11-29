@@ -125,6 +125,44 @@ defmodule LiveLift.TemplatePropertyParityTest do
     assert_dom_parity(cases)
   end
 
+  test "unsupported component and slot :let bindings have parser parity diagnostics" do
+    file = "let_template.heex"
+    start_line = 30
+
+    cases = [
+      {~S(<.list :let={item} entries={@items}>{item.name}</.list>), start_line,
+       "move directives or slots to the server"},
+      {~S(<.list :let={%{name: name}} entries={@items}>{name}</.list>), start_line,
+       "move directives or slots to the server"},
+      {"<.table rows={@rows}>\n  <:column :let={row} label=\"Name\">{row.name}</:column>\n</.table>",
+       start_line + 1, "slot column is not supported"}
+    ]
+
+    mode = {:liveview, [], %{}}
+
+    for {source, line, detail} <- cases do
+      diagnostics =
+        for parser <- [Parser, FallbackParser] do
+          error =
+            assert_raise ArgumentError, fn ->
+              parser.parse!(source, file, start_line)
+              |> Template.compile_parsed(file, mode)
+            end
+
+          message = Exception.message(error)
+          assert message =~ "#{file}:#{line}:"
+          assert message =~ detail
+
+          [_, diagnostic_line, code] =
+            Regex.run(~r/^#{Regex.escape(file)}:(\d+)(?::\d+)?:.*\((E\d+)\)/, message)
+
+          {diagnostic_line, code}
+        end
+
+      assert diagnostics == [{Integer.to_string(line), "E062"}, {Integer.to_string(line), "E062"}]
+    end
+  end
+
   test "unsupported HEEx forms retain source diagnostics under generated nesting" do
     rejected = [
       {~S(<p><b></p>), "E065"},

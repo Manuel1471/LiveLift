@@ -47,6 +47,16 @@ assets in Chromium 158.0.8127.18, Firefox 159.0 and WebKit 27.2.
 This covers the listed native forms. Arbitrary HEEx and external review
 remain open.
 
+## Unsupported `:let` bindings
+
+Phoenix HEEx permits `:let` on component calls and named slots. LiveLift's
+published client subset does not compile these forms. The property suite now
+checks a simple binding and a map pattern on a component call, plus a binding
+on a named slot. Both parsers return `E062` with the call or slot's source
+line and guidance to keep that component on the server. These are six
+parser checks across three source forms. This records a bounded rejection;
+it does not add `:let` support or imply coverage of arbitrary slot patterns.
+
 ## Composed templates and state transitions
 
 The second corpus combines four templates with 64 samples from seed

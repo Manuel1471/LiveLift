@@ -743,6 +743,11 @@ de la fase 7.
   y remiten al layout de Phoenix. Los comentarios HTML y las llaves
   literales pasan la comparación con el render de Phoenix.
   [Evidencia](docs/progress/7-heex-fuzzing.md#document-declarations-and-literal-markup).
+- **Verificado:** Los bindings HEEx `:let` en llamadas de componentes y
+  slots nombrados quedan fuera del subconjunto cliente. Ambos parsers
+  devuelven `E062` con línea y una salida hacia el servidor para las tres
+  formas comprobadas.
+  [Cobertura y límite](docs/progress/7-heex-fuzzing.md#unsupported-let-bindings).
 - **Verificado:** Ambos parsers omiten los comentarios HEEx, incluso dentro
   de comentarios HTML, y ubican los cierres ausentes. El corpus diferencial
   compara 768 renders de Phoenix, incluidos los estados con comentarios.
