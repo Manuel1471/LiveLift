@@ -383,7 +383,9 @@ The complete state tree may contain at most 50,000 nodes and 1 MiB of UTF-8
 string content, including keys. Elixir validates before serializing; the
 browser validates both initial state and action results before rendering. Floats
 use a private tagged wire value so `1.0` and `-0.0` retain their Elixir type and
-display text. App code uses ordinary floats. `Decimal` structs remain server
+display text. The tag must use the exact text produced by `Float.to_string/1`;
+the browser rejects alternate spellings and never accepts a tagged scalar as
+the root state. App code uses ordinary floats. `Decimal` structs remain server
 only; these floats are unsuitable for exact money arithmetic.
 Initial state is rendered and escaped on the server. Keyed nodes are patched
 in place in the browser, preserving input focus while editing. Local state

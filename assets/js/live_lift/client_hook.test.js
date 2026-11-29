@@ -153,11 +153,15 @@ test("accepts tagged floats and rejects malformed float state", () => {
   hook.mounted();
   assert.equal(el.countNode.textContent, "-0.0");
 
-  for (const malformed of ["NaN", "Infinity", "1", "1.0e+309"]) {
+  for (const malformed of ["NaN", "Infinity", "1", "1.0e+309", "1.00", "1.0e+0"]) {
     const bad = element({count: {$live_lift_float: malformed}, step: 1});
     const badHook = {...createClientHook({"App.Score": {actions: {}, template: "<output></output>"}}), el: bad};
     assert.throws(() => badHook.mounted(), /Invalid LiveLift float/);
   }
+
+  const root = element({$live_lift_float: "1.0"});
+  const rootHook = {...createClientHook({"App.Score": {actions: {}, template: "<output></output>"}}), el: root};
+  assert.throws(() => rootHook.mounted(), /LiveLift state must be a map/);
 });
 
 test("rejects unpaired UTF-16 surrogates in state and accepts complete emoji", () => {

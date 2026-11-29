@@ -19,26 +19,13 @@ defmodule LiveLift.Client.Compiler do
   function __liveLiftFloatText(value) {
     if (!Number.isFinite(value)) throw new Error("LiveLift expected a finite float");
     if (Object.is(value, -0)) return "-0.0";
-    const raw = String(value);
-    let fixed;
-    if (!raw.includes("e")) {
-      fixed = raw.includes(".") ? raw : `${raw}.0`;
-    } else {
-      let [mantissa, exponent] = raw.split("e");
-      const sign = mantissa.startsWith("-") ? "-" : "";
-      mantissa = mantissa.replace("-", "");
-      const dot = mantissa.indexOf(".");
-      const digits = mantissa.replace(".", "");
-      const position = (dot < 0 ? mantissa.length : dot) + Number(exponent);
-      fixed = position <= 0 ? `0.${"0".repeat(-position)}${digits}` :
-        position >= digits.length ? `${digits}${"0".repeat(position - digits.length)}.0` :
-          `${digits.slice(0, position)}.${digits.slice(position)}`;
-      fixed = sign + fixed;
-    }
-    let [mantissa, exponent] = value.toExponential().split("e");
-    exponent = Number(exponent);
-    const scientific = `${mantissa.includes(".") ? mantissa : `${mantissa}.0`}e${exponent}`;
-    return exponent >= 16 || exponent <= -5 || scientific.length < fixed.length ? scientific : fixed;
+    const [mantissa, exponent] = value.toExponential().split("e");
+    const decimal = (digits) => digits.includes(".") ? digits : digits + ".0";
+    const scientific = `${decimal(mantissa)}e${Number(exponent)}`;
+    // Elixir uses scientific notation beyond the safe integer range and for very small values.
+    if (Math.abs(value) >= 2 ** 53 || exponent <= -5) return scientific;
+    const fixed = decimal(String(value));
+    return scientific.length < fixed.length ? scientific : fixed;
   }
   function __liveLiftFloat(value) {
     return {$live_lift_float: __liveLiftFloatText(value)};

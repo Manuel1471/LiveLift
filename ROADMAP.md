@@ -677,6 +677,11 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   servidor y hook: 64 campos, 65.536 bytes UTF-8 y cuatro niveles; ambos
   rechazan el siguiente valor antes de ejecutar la acción.
   [Pruebas y límites](docs/progress/7-event-parameter-boundaries.md).
+- **Verificado localmente:** La revisión cruzada encontró que el hook aceptaba etiquetas
+  de flotantes no canónicas y que el generador difería de Elixir cerca de
+  2^53. La corrección pasa el corpus, los navegadores y una comprobación
+  local con OTP 27; el hook mide 8.366 de los 10.000 bytes gzip autorizados.
+  [Spike y evidencia](docs/float-wire-canonical-spike.md).
 - **Verificado:** El hook conserva el valor de atributos estáticos que
   contienen entidades HTML ambiguas, incluido un enlace con `&copy=plain`,
   después del primer render en Chromium, Firefox y WebKit.
@@ -881,7 +886,7 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   [Spike de temporizadores en navegador](docs/browser-timer-delay-spike.md).
 - **Verificado localmente:** El control que ejecuta CI mide el hook
   compartido con esbuild y gzip y falla al superar el límite autorizado
-  de 8.288 bytes. [Evidencia y comando](docs/progress/7-runtime-budget.md).
+  de 10.000 bytes. [Evidencia y comando](docs/progress/7-runtime-budget.md).
 - **Medido:** La revisión `b01165c` pasó los 11 benchmarks optativos con
   assets de producción. En cuatro corridas comparadas, las operaciones
   locales de 1.000 filas quedaron dentro de un frame en Chromium sin

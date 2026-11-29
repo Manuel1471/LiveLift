@@ -44,9 +44,17 @@ defmodule LiveLift.FloatParityTest do
     assert_raise ArgumentError, ~r/invalid LiveLift float tag/, fn ->
       FloatWire.decode(%{"$live_lift_float" => "1.0e+0"})
     end
+
+    assert_raise ArgumentError, ~r/invalid LiveLift float tag/, fn ->
+      FloatWire.decode(%{"$live_lift_float" => "1.00"})
+    end
+
+    assert_raise ArgumentError, ~r/LiveLift state must be a map/, fn ->
+      LiveLift.State.validate!(FloatWire.decode(%{"$live_lift_float" => "1.0"}))
+    end
   end
 
-  test "seeded float text and bits match generated JavaScript" do
+  test "seeded float text and bits match generated JavaScript and hook validation" do
     samples =
       [-0.0, 0.0, 1.0, -1.0, 1.0e-5, 0.0001, 1000.0, 1.0e16, 5.0e-324, 1.7976931348623157e308] ++
         for(
@@ -65,7 +73,16 @@ defmodule LiveLift.FloatParityTest do
         value
       end)
 
-    samples = samples ++ bit_samples
+    boundary_samples =
+      for boundary <- [1.0e-4, 1.0e-5, 1.0e10, 9_007_199_254_740_992.0],
+          <<bits::unsigned-64>> = <<boundary::float-64>>,
+          delta <- -64..64,
+          sign <- [0, 0x8000000000000000] do
+        <<value::float-64>> = <<bits + delta + sign::unsigned-64>>
+        value
+      end
+
+    samples = samples ++ boundary_samples ++ bit_samples
 
     samples = Enum.filter(samples, &is_float/1)
 
@@ -81,15 +98,55 @@ defmodule LiveLift.FloatParityTest do
         }
       end)
 
-    input = Enum.map(samples, fn value -> FloatWire.encode(value) end)
+    input =
+      Enum.map(expected, fn %{text: text} ->
+        alternate = Regex.replace(~r/(\.\d+)/, text, fn _, fractional -> fractional <> "0" end)
+
+        assert_raise ArgumentError, ~r/invalid LiveLift float tag/, fn ->
+          FloatWire.decode(%{"$live_lift_float" => alternate})
+        end
+
+        [text, alternate]
+      end)
+
+    runtime = Path.expand("../../assets/js/live_lift/client_hook.js", __DIR__)
 
     actual =
       run_node!(
         Compiler.compile_module(Actions) <>
-          "\nconsole.log(JSON.stringify(#{Jason.encode!(input)}.map((item) => { const n = Number(item.$live_lift_float); const bytes = Buffer.allocUnsafe(8); bytes.writeDoubleBE(n); return {text: __liveLiftFloatText(n), bits: bytes.readBigUInt64BE().toString(16).padStart(16, '0')}; })));\n"
+          """
+          import assert from "node:assert/strict";
+          import {pathToFileURL} from "node:url";
+          const {createClientHook} = await import(pathToFileURL(#{Jason.encode!(runtime)}));
+          const hook = createClientHook({FloatView: {template: "", actions: {}}});
+          const tag = (text) => ({$live_lift_float: text});
+          function mount(state) {
+            const el = {
+              dataset: {liveLiftModule: "FloatView", liveLiftState: JSON.stringify(state)},
+              hasChildNodes: () => true,
+              addEventListener() {},
+            };
+            ({...hook, el}).mounted();
+          }
+          assert.throws(() => mount(tag("1.0")), /LiveLift state must be a map/);
+          console.log(JSON.stringify(#{Jason.encode!(input)}.map(([text, alternate]) => {
+            mount({number: tag(text)});
+            assert.throws(() => mount({number: tag(alternate)}), /Invalid LiveLift float/);
+            const number = Number(text);
+            const bytes = Buffer.allocUnsafe(8);
+            bytes.writeDoubleBE(number);
+            return {text: __liveLiftFloatText(number), bits: bytes.readBigUInt64BE().toString(16).padStart(16, "0")};
+          })));
+          """
       )
 
-    assert Jason.decode!(actual) == expected |> Jason.encode!() |> Jason.decode!()
+    actual = Jason.decode!(actual)
+    assert length(actual) == length(expected)
+
+    for {actual_sample, sample} <- Enum.zip(actual, expected) do
+      assert %{"text" => text, "bits" => bits} = actual_sample
+      assert %{text: text, bits: bits} == sample
+    end
   end
 
   test "mixed arithmetic, comparisons and nested equality match Elixir" do

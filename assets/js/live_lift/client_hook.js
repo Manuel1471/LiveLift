@@ -8,7 +8,6 @@ const MAX_EVENT_FIELDS = 64;
 const MAX_EVENT_BYTES = 65_536;
 const OFFLINE_ACTION_MAX_AGE_MS = 30_000;
 const FLOAT_TAG = "$live_lift_float";
-const FLOAT_TEXT = /^-?(?:0|[1-9]\d*)\.(?:\d+)(?:e-?\d+)?$/;
 const encoder = new TextEncoder();
 const decodedEntities = new WeakMap();
 
@@ -59,7 +58,7 @@ function validateValue(value, path, depth, budget) {
   }
   if (isFloat(value)) {
     const text = value[FLOAT_TAG];
-    if (typeof text !== "string" || !FLOAT_TEXT.test(text) || !Number.isFinite(Number(text))) {
+    if (typeof text !== "string" || !isCanonicalFloat(text)) {
       throw new Error(`Invalid LiveLift float at ${path}`);
     }
     charge(budget, 1, text.length + 16, path);
@@ -93,8 +92,23 @@ function isFloat(value) {
     Object.hasOwn(value, FLOAT_TAG) && Object.keys(value).length === 1;
 }
 
+function isCanonicalFloat(text) {
+  const value = Number(text);
+  if (!Number.isFinite(value)) return false;
+  if (Object.is(value, -0)) return text === "-0.0";
+
+  const [mantissa, exponent] = value.toExponential().split("e");
+  const decimal = (digits) => digits.includes(".") ? digits : digits + ".0";
+  const scientific = `${decimal(mantissa)}e${Number(exponent)}`;
+  // Elixir uses scientific notation beyond the safe integer range and for very small values.
+  if (Math.abs(value) >= 2 ** 53 || exponent <= -5) return text === scientific;
+
+  const fixed = decimal(String(value));
+  return text === (scientific.length < fixed.length ? scientific : fixed);
+}
+
 function validateState(state) {
-  if (!state || typeof state !== "object" || Array.isArray(state)) {
+  if (!state || typeof state !== "object" || Array.isArray(state) || isFloat(state)) {
     throw new Error("LiveLift state must be a map");
   }
   validateValue(state, "state", 0, {nodes: 0, bytes: 0});

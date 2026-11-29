@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Reject noncanonical float tags and tagged scalar root state in the
+  browser, and match Elixir's float notation at the safe-integer boundary.
 - Preserve literal URL parameters such as `&copy=plain` when a client
   render recreates a static HTML attribute.
 - Reject malformed UTF-16 in browser state and event parameters before
