@@ -7,13 +7,34 @@ checksums. The signed public `0.1.0-rc.2` archive comes from `e84ef1b`.
 Both archives declare `0.1.0-rc.2`. Identify the review source by its commit
 and archive digest. [Public provenance](7-hex-release-policy.md#verified-public-release).
 
+## Updated local candidate after the Unicode boundary review
+
+The current review candidate is `d77ddba7f4b9ea639f982a350e516d31c59b5d64`.
+It includes strict Unicode and identifier validation in the browser,
+server, template compiler and generated action compiler. A code reviewer
+found an unsupported `isWellFormed()` dependency and a missed event
+parameter path; both were fixed before this candidate was built.
+[Reproduction and tests](7-unicode-boundary.md).
+
+On 2026-11-29, two clean extractions using the recipe below produced
+identical archives on macOS ARM64:
+
+| File | SHA-256 |
+| --- | --- |
+| `source.tar.gz` | `19730651e37c613afe0f28ea178dedf02e39ff2f0567cedc28ef47bbc83a3e0c` |
+| `live_lift-review.tar` | `14526ae3400996f74be3104f8708d14221c16213970a5ffb9499aeb354e9009e` |
+
+This is a local review artifact, not the public Hex release. It does
+not count as an independent security audit or close the phase 7 review
+gate. The earlier baseline below remains available for comparison.
+
 ## Build and verify the handoff
 
 Run this from a Git checkout that contains the review commit.
 
 ```sh
 review_dir=$(mktemp -d)
-commit=b01165cdecd2010d6cecbfdeb0e4b93a9ecc96cd
+commit=d77ddba7f4b9ea639f982a350e516d31c59b5d64
 mkdir "$review_dir/source"
 git rev-parse --verify "$commit^{commit}" >"$review_dir/COMMIT"
 git archive --format=tar "$commit" >"$review_dir/source.tar"
@@ -28,6 +49,8 @@ The handoff consists of `COMMIT`, `source.tar.gz`, `live_lift-review.tar`,
 and `SHA256SUMS`. From the directory containing those files, check
 their integrity and compare the commit embedded in the source archive
 with the supplied commit and the Git revision above.
+To reproduce the older baseline, set `commit` to
+`b01165cdecd2010d6cecbfdeb0e4b93a9ecc96cd` instead.
 
 ```sh
 shasum -a 256 -c SHA256SUMS
