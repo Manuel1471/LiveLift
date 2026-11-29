@@ -671,8 +671,12 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   sin `unsafe-eval` ni scripts inline. Pasaron las acciones locales, las
   confirmaciones optimistas y el guardado por LiveView.
   [Evidencia de CSP y del modelo de amenazas](docs/progress/7-script-csp.md).
-- **Previo:** Pruebas de prototype pollution y fuzzing del compilador para el subconjunto
-  actual (1,000 expresiones generadas con semilla y comprobación sintáctica en Node).
+- **Verificado:** Las tres claves de prototype pollution se rechazan en
+  estado y parámetros, en Elixir y JavaScript. El compilador procesa 1.000
+  expresiones con semilla fija, rechaza explícitamente las no admitidas y
+  comprueba en Node la sintaxis de cada acción generada.
+  [Modelo y alcance](docs/security.md#resource-and-prototype-pollution-limits) ·
+  [Corpus](test/live_lift/compiler_fuzz_test.exs).
 - **Verificado:** Los límites exactos de parámetros de eventos coinciden en
   servidor y hook: 64 campos, 65.536 bytes UTF-8 y cuatro niveles; ambos
   rechazan el siguiente valor antes de ejecutar la acción.
