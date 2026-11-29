@@ -767,7 +767,9 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
 - **Verificado:** El rango LiveView 1.2.x conserva su prueba en 1.2.0, y
   la matriz ahora usa 1.2.15 como referencia actual. La app consumidora
   verifica migración, paridad y confirmación de LiveView en tres
-  navegadores. Se actualizaron los lockfiles tras auditar con Hex.
+  navegadores. Sobre el candidato local `0130fb9`, ambos pines pasaron
+  182 pruebas con cada parser y 38 pruebas JS en Linux ARM64. Se
+  actualizaron los lockfiles tras auditar con Hex.
   [Evidencia de compatibilidad](docs/progress/7-liveview-compatibility.md).
 - **Verificado localmente:** La matriz con Elixir 1.18 y OTP 27 pasó
   en Linux ARM64 y en Linux x86-64 emulado para ambos pines de LiveView

@@ -167,3 +167,22 @@ LiveView parser suite (182 tests), the fallback parser suite (182 tests)
 and API spike S1–S4 all passed. The exit code was zero. The local run
 does not replace a hosted scheduled execution or prove a later upstream
 revision compatible. No checkout lockfile was changed.
+
+The same day, separate clean extractions of LiveLift
+`0130fb96fe668cc9577deeeef8a08425f9882bae` reproduced the test
+portion of the pinned compatibility matrix in Docker Linux ARM64 with
+Elixir 1.18.4, OTP 27.3.4.19 and Node 22.23.5. Each extraction resolved
+its exact LiveView pin without changing the checkout lockfile.
+
+| LiveView pin | Library tests, upstream parser | Library tests, fallback parser | Demo parser comparison | Hook Node tests |
+| --- | ---: | ---: | --- | ---: |
+| `== 1.2.0` | 182 passed | 182 passed | 12 matching trees, 28 matching rejections, 0 differences | 38 passed |
+| `== 1.2.15` | 182 passed | 182 passed | 12 matching trees, 28 matching rejections, 0 differences | 38 passed |
+
+The command sequence was `npm ci --prefix bench`, `mix deps.get`,
+`mix test`, `LIVE_LIFT_FORCE_TEMPLATE_FALLBACK=1 mix test`,
+`mix run bench/compare_template_parsers.exs demo examples/demo/lib`, and
+`node --test assets/js/live_lift/client_hook.test.js`. Both lanes exited
+zero. The browser and generated-consumer steps of the hosted matrix were
+outside this local run; the [separate package-consumer check](7-package-consumer.md)
+covered a current package in three browsers.
