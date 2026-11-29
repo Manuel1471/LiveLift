@@ -174,6 +174,35 @@ test("rejects unpaired UTF-16 surrogates in state and accepts complete emoji", (
   assert.equal(hook.state.note, emoji);
 });
 
+test("validates state Unicode without String.prototype.isWellFormed", () => {
+  const originalDescriptor = Object.getOwnPropertyDescriptor(String.prototype, "isWellFormed");
+  try {
+    Object.defineProperty(String.prototype, "isWellFormed", {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+    assert.equal(String.prototype.isWellFormed, undefined);
+
+    for (const note of ["plain ASCII", "😀"]) {
+      const el = element({count: 1, step: 1, note});
+      const hook = {...createClientHook({"App.Score": {actions: {}, template: "<output></output>"}}), el};
+      assert.doesNotThrow(() => hook.mounted());
+      assert.equal(hook.state.note, note);
+    }
+
+    const malformed = element({count: 1, step: 1, note: "\uD800"});
+    const malformedHook = {
+      ...createClientHook({"App.Score": {actions: {}, template: "<output></output>"}}),
+      el: malformed,
+    };
+    assert.throws(() => malformedHook.mounted(), /Unicode/);
+  } finally {
+    if (originalDescriptor) Object.defineProperty(String.prototype, "isWellFormed", originalDescriptor);
+    else delete String.prototype.isWellFormed;
+  }
+});
+
 test("does not commit state when rendering a client action fails", () => {
   const el = element({count: 1, step: 1});
   const hook = {

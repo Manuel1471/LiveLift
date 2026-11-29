@@ -197,7 +197,7 @@ defmodule LiveLift.Template do
       {"phx-debounce", {:string, value, _}, _} ->
         unless tag in ~w(input textarea) and
                  (value in ["", "blur"] or
-                    (byte_size(value) <= 10 and Regex.match?(~r/^(0|[1-9][0-9]*)$/, value) and
+                    (byte_size(value) <= 10 and Regex.match?(~r/^(0|[1-9][0-9]*)\z/, value) and
                        String.to_integer(value) <= 2_147_483_647)) do
           Diagnostic.error!(
             "E063",
@@ -290,7 +290,7 @@ defmodule LiveLift.Template do
 
       Enum.each(attrs, fn
         {"name", {:string, name, _}, _} ->
-          unless Regex.match?(~r/^[a-zA-Z_][a-zA-Z0-9_]*$/, name) and
+          unless Regex.match?(~r/^[a-zA-Z_][a-zA-Z0-9_]*\z/, name) and
                    name not in ~w(__proto__ constructor prototype _live_lift_seq) do
             Diagnostic.error!(
               "E063",
@@ -372,7 +372,7 @@ defmodule LiveLift.Template do
 
     paths =
       for name <- names do
-        unless Regex.match?(~r/^[a-zA-Z_][a-zA-Z0-9_]*(\[[a-zA-Z_][a-zA-Z0-9_]*\]){0,3}$/, name) do
+        unless Regex.match?(~r/^[a-zA-Z_][a-zA-Z0-9_]*(\[[a-zA-Z_][a-zA-Z0-9_]*\]){0,3}\z/, name) do
           Diagnostic.error!(
             "E063",
             file,
@@ -944,7 +944,7 @@ defmodule LiveLift.Template do
       do: Diagnostic.error!("E064", file, meta.line, "unsafe client attribute: xml:base")
 
     cond do
-      name in @events and Regex.match?(~r/^[a-zA-Z_][a-zA-Z0-9_]*$/, value) ->
+      name in @events and Regex.match?(~r/^[a-zA-Z_][a-zA-Z0-9_]*\z/, value) ->
         target =
           if name == "$click",
             do: "data-live-lift-action",
@@ -952,14 +952,14 @@ defmodule LiveLift.Template do
 
         %{name: target, value: value, type: "static"}
 
-      name == "$show" and Regex.match?(~r/^[a-zA-Z_][a-zA-Z0-9_]*$/, value) ->
+      name == "$show" and Regex.match?(~r/^[a-zA-Z_][a-zA-Z0-9_]*\z/, value) ->
         %{name: "data-live-lift-show", value: value, type: "static"}
 
       String.starts_with?(name, ["$", ":"]) ->
         Diagnostic.error!("E061", file, meta.line, "unsupported client directive: #{name}")
 
       String.contains?(value, "{@") ->
-        if name in @dynamic_attributes and Regex.match?(~r/^\{@[^}]+\}$/, value) do
+        if name in @dynamic_attributes and Regex.match?(~r/^\{@[^}]+\}\z/, value) do
           expression =
             value |> String.slice(1, byte_size(value) - 2) |> Expression.parse(file, meta.line)
 
@@ -1009,7 +1009,7 @@ defmodule LiveLift.Template do
     if String.starts_with?(name, "phx-value-") do
       key = String.replace_prefix(name, "phx-value-", "")
 
-      unless Regex.match?(~r/^[a-zA-Z_][a-zA-Z0-9_]*$/, key) and
+      unless Regex.match?(~r/^[a-zA-Z_][a-zA-Z0-9_]*\z/, key) and
                key not in ~w(__proto__ constructor prototype _live_lift_seq) do
         Diagnostic.error!(
           "E064",

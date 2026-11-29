@@ -162,6 +162,30 @@ defmodule LiveLift.ClientTest do
     assert javascript =~ ~s|__liveLiftGet(state, "count")|
   end
 
+  test "rejects trailing line feeds in generated JavaScript identifiers and map keys" do
+    assert Compiler.compile_action(:safe, :state, quote(do: %{ok: 1})) =~ "safe:"
+
+    assert_raise ArgumentError, ~r/unsupported client identifier/, fn ->
+      Compiler.compile_action(:"unsafe\n", :state, quote(do: %{ok: 1}))
+    end
+
+    assert_raise ArgumentError, ~r/unsupported client identifier/, fn ->
+      Compiler.compile_action(:safe, :state, quote(do: %{outer: %{:"bad\n" => 1}}))
+    end
+
+    assert_raise ArgumentError, ~r/unsupported client case map key/, fn ->
+      Compiler.compile_action(
+        :safe,
+        :state,
+        quote do
+          case state do
+            %{:"bad\n" => value} -> value
+          end
+        end
+      )
+    end
+  end
+
   test "rejects unsupported syntax" do
     assert_raise ArgumentError, ~r/unsupported client expression/, fn ->
       Code.compile_string("""

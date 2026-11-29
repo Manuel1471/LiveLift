@@ -322,6 +322,34 @@ defmodule LiveLift.TemplateTest do
     end
   end
 
+  test "rejects trailing line feeds in marked control names and debounce values" do
+    assert Template.compile_liveview(
+             ~s(<input name="field_2" phx-change="draft" phx-debounce="300" />),
+             "line_feed.ex",
+             ["draft"]
+           )
+
+    for source <- [
+          ~s(<input name="field_2\n" phx-change="draft" />),
+          ~s(<form phx-change="draft"><input name="user[field_2]\n" /></form>),
+          ~s(<input name="field_2" phx-change="draft" phx-debounce="300\n" />)
+        ] do
+      assert_raise ArgumentError, ~r/line_feed.ex:1: .*\(E063\)/, fn ->
+        Template.compile_liveview(source, "line_feed.ex", ["draft"])
+      end
+    end
+  end
+
+  test "rejects trailing line feeds in legacy client directives" do
+    assert Template.compile(~s(<p $show="visible">Shown</p>), "line_feed.ex")
+
+    for source <- [~s(<p $show="visible\n">Shown</p>), ~s(<button $click="go\n">Go</button>)] do
+      assert_raise ArgumentError, ~r/line_feed.ex:1: .*\(E061\)/, fn ->
+        Template.compile(source, "line_feed.ex")
+      end
+    end
+  end
+
   test "native HEEx :for uses the repeated element id as its client key" do
     tree =
       Template.compile_liveview(

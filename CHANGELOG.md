@@ -5,7 +5,7 @@
 ### Fixed
 
 - Reject malformed UTF-16 in browser state and event parameters before
-  prediction, and require exact ASCII keys in both Elixir validators.
+  prediction, and require exact ASCII keys in validators and compilers.
 - Match the browser's handling of a literal leading line break in `pre`
   and `textarea`.
 - Preserve textarea edits and selection when a client render leaves its

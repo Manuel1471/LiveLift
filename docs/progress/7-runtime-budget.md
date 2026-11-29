@@ -29,7 +29,7 @@ The check is configured in GitHub Actions. Hosted execution remains
 pending.
 
 On 2026-11-28, the maintainer authorized raising the cap from 8,192 to
-8,224 bytes for strict Unicode validation. The shared hook measures
-8,207 gzip bytes with esbuild 0.25.4 and the same command. The check
+8,224 bytes for strict Unicode validation. On 2026-11-29 the shared
+hook measured 8,218 gzip bytes with esbuild 0.25.4 and the same command. The check
 continues to fail if a later change exceeds the new cap. Earlier
 measurements above remain tied to their original cap.

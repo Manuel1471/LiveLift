@@ -799,6 +799,31 @@ defmodule LiveLift.ComponentTest do
     assert Jason.decode!(output) == expected
   end
 
+  test "compiles ASCII parameter paths and rejects a trailing line feed with E057" do
+    source = fn module, key ->
+      """
+      defmodule LiveLift.ComponentTest.#{module} do
+        use Phoenix.LiveComponent
+        use LiveLift
+        def render(assigns), do: ~H"<output>{@label}</output>"
+        @client true
+        def handle_event("set", params, socket) do
+          {:noreply, assign(socket, :label, params[#{inspect(key)}])}
+        end
+      end
+      """
+    end
+
+    assert [{LiveLift.ComponentTest.SafeParamKey, _}] =
+             Code.compile_string(source.("SafeParamKey", "_field2"), "param_key.ex")
+
+    assert_raise ArgumentError,
+                 ~r/param_key\.ex:6: unsupported @client event parameter path: _field2.*\(E057\)/s,
+                 fn ->
+                   Code.compile_string(source.("UnsafeParamKey", "_field2\n"), "param_key.ex")
+                 end
+  end
+
   test "a flat pattern and socket pipe keep native handler semantics" do
     socket = %Phoenix.LiveView.Socket{assigns: %{label: "", id: "pattern", __changed__: %{}}}
 

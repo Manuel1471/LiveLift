@@ -787,9 +787,10 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   la fábrica y deja intactos los tres archivos de integración.
   [Prueba de la app consumidora](docs/progress/7-custom-consumer.md).
 - **Verificado localmente:** El navegador rechaza sustitutos UTF-16 sin
-  pareja antes de predecir o enviar eventos, y Elixir rechaza claves con
-  un salto de línea final. Las pruebas conservan emoji e identificadores
-  ASCII válidos. [Reproducción y límites](docs/progress/7-unicode-boundary.md).
+  pareja antes de predecir o enviar eventos. Los validadores y compiladores
+  rechazan claves con un salto de línea final y conservan emoji e
+  identificadores ASCII válidos. La comprobación directa pasó en tres
+  navegadores. [Reproducción y límites](docs/progress/7-unicode-boundary.md).
 - **Medido:** El auditor revisó 1.562 cláusulas de 12 repositorios públicos
   fijados por commit. Detectó cero candidatas con el componente completo
   y 33 al aislar el handler. El corpus se puede repetir para medir la

@@ -302,7 +302,7 @@ defmodule LiveLift.Component.Compiler do
   defp event_param(path) when is_list(path) do
     unless length(path) in 1..4 and
              Enum.all?(path, fn {_mode, key} ->
-               Regex.match?(~r/^[a-zA-Z_][a-zA-Z0-9_]*$/, key) and
+               Regex.match?(~r/^[a-zA-Z_][a-zA-Z0-9_]*\z/, key) and
                  key not in ~w(__proto__ constructor prototype _live_lift_seq)
              end) do
       names = Enum.map_join(path, ".", &elem(&1, 1))

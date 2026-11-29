@@ -8,7 +8,7 @@ defmodule LiveLift.Client.Compiler do
   alias LiveLift.Client.{Changeset, IR}
 
   @max_safe_integer 9_007_199_254_740_991
-  @identifier ~r/^[a-zA-Z_$][a-zA-Z0-9_$]*$/
+  @identifier ~r/^[a-zA-Z_$][a-zA-Z0-9_$]*\z/
   @reserved ~w(__proto__ prototype constructor)
 
   @helpers ~S"""
@@ -1762,7 +1762,7 @@ defmodule LiveLift.Client.Compiler do
   end
 
   defp safe_case_key!(key) do
-    unless Regex.match?(~r/^[a-zA-Z_][a-zA-Z0-9_]*$/, key) and
+    unless Regex.match?(~r/^[a-zA-Z_][a-zA-Z0-9_]*\z/, key) and
              key not in @reserved do
       raise ArgumentError, "unsupported client case map key: #{inspect(key)}"
     end

@@ -13,10 +13,9 @@ const encoder = new TextEncoder();
 const decodedEntities = new Map();
 
 function utf8Length(value) {
-  if (!value.isWellFormed()) throw new Error("Invalid LiveLift Unicode");
+  if (/[\uD800-\uDFFF]/u.test(value)) throw new Error("Invalid LiveLift Unicode");
   return encoder.encode(value).length;
 }
-
 
 function assertSequence(value, name) {
   if (!Number.isSafeInteger(value) || value < 0) throw new Error(`Invalid LiveLift ${name}`);
