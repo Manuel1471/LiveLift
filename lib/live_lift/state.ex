@@ -6,7 +6,7 @@ defmodule LiveLift.State do
   @max_map_fields 1_024
   @max_nodes 50_000
   @max_bytes 1_048_576
-  @key ~r/^[a-zA-Z_][a-zA-Z0-9_]*$/
+  @key ~r/^[a-zA-Z_][a-zA-Z0-9_]*\z/
   @reserved ~w(__proto__ constructor prototype)
 
   @spec validate!(map()) :: map()

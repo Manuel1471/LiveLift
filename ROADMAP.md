@@ -786,6 +786,10 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   su propia fábrica de hooks y ruta de WebSocket. El instalador detecta
   la fábrica y deja intactos los tres archivos de integración.
   [Prueba de la app consumidora](docs/progress/7-custom-consumer.md).
+- **Verificado localmente:** El navegador rechaza sustitutos UTF-16 sin
+  pareja antes de predecir o enviar eventos, y Elixir rechaza claves con
+  un salto de línea final. Las pruebas conservan emoji e identificadores
+  ASCII válidos. [Reproducción y límites](docs/progress/7-unicode-boundary.md).
 - **Medido:** El auditor revisó 1.562 cláusulas de 12 repositorios públicos
   fijados por commit. Detectó cero candidatas con el componente completo
   y 33 al aislar el handler. El corpus se puede repetir para medir la
@@ -859,8 +863,8 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   Si Phoenix confirma primero, se cancela el callback local pendiente.
   [Spike de temporizadores en navegador](docs/browser-timer-delay-spike.md).
 - **Verificado localmente:** El control que ejecuta CI mide el hook
-  compartido con esbuild y gzip y falla al superar el límite vigente
-  de 8 KiB. [Evidencia y comando](docs/progress/7-runtime-budget.md).
+  compartido con esbuild y gzip y falla al superar el límite autorizado
+  de 8.224 bytes. [Evidencia y comando](docs/progress/7-runtime-budget.md).
 - **Medido:** La revisión `b01165c` pasó los 11 benchmarks optativos con
   assets de producción. En cuatro corridas comparadas, las operaciones
   locales de 1.000 filas quedaron dentro de un frame en Chromium sin

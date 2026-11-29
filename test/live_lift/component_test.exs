@@ -633,6 +633,17 @@ defmodule LiveLift.ComponentTest do
     assert_receive {_, _, %{event: "inc", marked?: true, outcome: :error}}
   end
 
+  test "accepts ASCII event parameter keys and rejects a trailing line feed" do
+    socket = %Phoenix.LiveView.Socket{assigns: %{count: 1, id: "counter", __changed__: %{}}}
+
+    assert {:reply, %{state: %{count: 2}}, _} =
+             Counter.handle_event("inc", %{"_field2" => "x", "_live_lift_seq" => 1}, socket)
+
+    assert_raise ArgumentError, ~r/unsafe LiveLift event parameter/, fn ->
+      Counter.handle_event("inc", %{"_field2\n" => "x", "_live_lift_seq" => 1}, socket)
+    end
+  end
+
   test "rejects oversized and unsafe optimistic event parameters" do
     socket = %Phoenix.LiveView.Socket{assigns: %{count: 1, id: "counter", __changed__: %{}}}
 

@@ -823,7 +823,7 @@ defmodule LiveLift.Component do
       do: raise(ArgumentError, "unsupported empty LiveLift event parameter map")
 
     Enum.reduce(params, budget, fn {key, value}, {fields, bytes} ->
-      unless is_binary(key) and Regex.match?(~r/^[a-zA-Z_][a-zA-Z0-9_]*$/, key) and
+      unless is_binary(key) and Regex.match?(~r/^[a-zA-Z_][a-zA-Z0-9_]*\z/, key) and
                key not in ~w(__proto__ constructor prototype _live_lift_seq) do
         raise ArgumentError, "unsafe LiveLift event parameter: #{inspect(key)}"
       end

@@ -71,6 +71,15 @@ defmodule LiveLift.ViewTest do
     end
   end
 
+  test "accepts ASCII state keys and rejects a trailing line feed" do
+    state = %{_field2: 1}
+    assert LiveLift.State.validate!(state) == state
+
+    assert_raise ArgumentError, ~r/unsafe LiveLift state key/, fn ->
+      LiveLift.State.validate!(%{:"_field2\n" => 1})
+    end
+  end
+
   test "enforces list and total state size limits" do
     assert LiveLift.State.validate!(%{items: List.duplicate(nil, 10_000)}) |> map_size() == 1
 

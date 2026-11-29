@@ -160,6 +160,20 @@ test("accepts tagged floats and rejects malformed float state", () => {
   }
 });
 
+test("rejects unpaired UTF-16 surrogates in state and accepts complete emoji", () => {
+  for (const malformed of ["\uD800", "\uDC00"]) {
+    const el = element({count: 1, step: 1, note: malformed});
+    const hook = {...createClientHook({"App.Score": {actions: {}, template: "<output></output>"}}), el};
+    assert.throws(() => hook.mounted(), /Unicode/);
+  }
+
+  const emoji = "😀";
+  const el = element({count: 1, step: 1, note: emoji});
+  const hook = {...createClientHook({"App.Score": {actions: {}, template: "<output></output>"}}), el};
+  assert.doesNotThrow(() => hook.mounted());
+  assert.equal(hook.state.note, emoji);
+});
+
 test("does not commit state when rendering a client action fails", () => {
   const el = element({count: 1, step: 1});
   const hook = {
@@ -417,6 +431,35 @@ test("native component accepts bounded nested event parameters", () => {
     assert.throws(() => hook.sendOptimistic(el.controls.advance, "advance", params), /LiveLift event parameter/);
   }
   assert.equal(hook.state.count, 2);
+});
+
+test("native component rejects unpaired UTF-16 event params without changing state or sequence", () => {
+  const el = element({count: 1, step: 1});
+  el.dataset.liveLiftMode = "component";
+  const sent = [];
+  const hook = {
+    ...createClientHook({"App.Score": {
+      actions: {advance: (state) => ({...state, count: state.count + 1})},
+      template: "<output></output>",
+    }}),
+    el,
+    pushEventTo: (_target, _name, payload) => sent.push(payload),
+  };
+  hook.mounted();
+
+  for (const malformed of ["\uD800", "\uDC00"]) {
+    assert.throws(() => hook.sendOptimistic(el.controls.advance, "advance", {note: malformed}), /Unicode/);
+    assert.deepEqual(hook.state, {count: 1, step: 1});
+    assert.equal(hook.pending.length, 0);
+    assert.equal(hook.nextSequence, 1);
+    assert.deepEqual(sent, []);
+  }
+
+  assert.doesNotThrow(() => hook.sendOptimistic(el.controls.advance, "advance", {note: "😀"}));
+  assert.equal(hook.state.count, 2);
+  assert.equal(hook.pending.length, 1);
+  assert.equal(hook.nextSequence, 2);
+  assert.deepEqual(sent, [{note: "😀", _live_lift_seq: 1}]);
 });
 
 test("native component rejects oversized event parameters before prediction", () => {

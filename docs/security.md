@@ -53,6 +53,9 @@ key/value content; the browser caps pending marked actions at 100. Both
 Elixir and JavaScript enforce the state and event limits. These caps reduce
 accidental or malicious resource use but do not replace LiveView's request
 limits, rate limits, or application-level authorization.
+The browser rejects unpaired UTF-16 surrogates before prediction or event
+submission, matching Elixir's UTF-8 validation. Both sides require state
+and event parameter keys to end at the final ASCII identifier character.
 
 This is an internal review of the current subset, not an external security
 audit. A seeded corpus compiles 1,000 varied action expressions, checks that

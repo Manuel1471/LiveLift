@@ -1,4 +1,4 @@
-const SAFE_KEY = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+const SAFE_KEY = /^[a-zA-Z_]\w*$/;
 const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_LIST_LENGTH = 10_000;
 const MAX_MAP_FIELDS = 1_024;
@@ -11,6 +11,12 @@ const FLOAT_TAG = "$live_lift_float";
 const FLOAT_TEXT = /^-?(?:0|[1-9]\d*)\.(?:\d+)(?:e-?\d+)?$/;
 const encoder = new TextEncoder();
 const decodedEntities = new Map();
+
+function utf8Length(value) {
+  if (!value.isWellFormed()) throw new Error("Invalid LiveLift Unicode");
+  return encoder.encode(value).length;
+}
+
 
 function assertSequence(value, name) {
   if (!Number.isSafeInteger(value) || value < 0) throw new Error(`Invalid LiveLift ${name}`);
@@ -44,7 +50,7 @@ function charge(budget, nodes, bytes, path) {
 
 function validateValue(value, path, depth, budget) {
   if (typeof value === "string") {
-    charge(budget, 1, encoder.encode(value).length, path);
+    charge(budget, 1, utf8Length(value), path);
     return;
   }
   if (typeof value === "boolean" || value === null || Number.isSafeInteger(value)) {
@@ -213,7 +219,7 @@ function validateEventParams(params, depth = 0, budget = {fields: 0, bytes: 0}) 
   if (!params || typeof params !== "object" || Array.isArray(params)) {
     throw new Error("LiveLift event params must be a map");
   }
-  if (depth > 0 && Object.keys(params).length === 0) {
+  if (depth && !Object.keys(params).length) {
     throw new Error("Unsupported empty LiveLift event parameter map");
   }
   for (const [key, value] of Object.entries(params)) {
@@ -223,7 +229,7 @@ function validateEventParams(params, depth = 0, budget = {fields: 0, bytes: 0}) 
     budget.bytes += key.length;
     if (typeof value === "string") {
       budget.fields += 1;
-      budget.bytes += encoder.encode(value).length;
+      budget.bytes += utf8Length(value);
     } else if (value && typeof value === "object" && !Array.isArray(value) && depth < 3) {
       validateEventParams(value, depth + 1, budget);
     } else {
