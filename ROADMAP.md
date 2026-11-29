@@ -775,6 +775,8 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   [Ejecución en x86-64](docs/progress/7-liveview-compatibility.md#linux-x86-64-compatibility).
 - **Verificado en GitHub Actions tras un push:** El carril de LiveView `main`
   registró la revisión upstream y pasó ambos parsers y el spike de API.
+  Una extracción local del commit `4025423` repitió los tres pasos contra
+  la revisión upstream fijada y pasó 182 pruebas en cada parser.
   La primera ejecución programada sigue pendiente.
   [Carril semanal y resultados](docs/progress/7-liveview-compatibility.md#weekly-upstream-check).
 - **Verificado:** La matriz publicada distingue los navegadores probados

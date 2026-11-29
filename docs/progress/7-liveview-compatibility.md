@@ -156,3 +156,14 @@ recorded the upstream revision and passed both parser steps and the API spike.
 Both pinned LiveView compatibility jobs passed their demo parser comparison
 and fresh Phoenix consumer checks. The run was triggered by a push. The
 scheduled workflow had zero runs when checked on 2026-11-25.
+
+On 2026-11-29, a fresh `git archive` extraction of LiveLift
+`40254234c1c5ebaec972868dda7d468eff06323f` repeated the commands
+above on macOS ARM64 with Elixir 1.20.2, OTP 29 and Node 22.23.5.
+LiveView `main` still resolved to
+`62674c2226ada1770c8d5e10920014c9a9e4b091`; the temporary lockfile
+and upstream checkout agreed. `mix deps.get`, fixture `npm ci`, the
+LiveView parser suite (182 tests), the fallback parser suite (182 tests)
+and API spike S1–S4 all passed. The exit code was zero. The local run
+does not replace a hosted scheduled execution or prove a later upstream
+revision compatible. No checkout lockfile was changed.
