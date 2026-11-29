@@ -258,6 +258,7 @@ const dependencyPlans = new WeakMap();
 const renderedTemplates = new WeakMap();
 const renderTargets = new WeakMap();
 const IN_ROW = Symbol();
+const NATIVE_TEXT = Symbol();
 
 function dependencyPlan(root) {
   if (dependencyPlans.has(root)) return dependencyPlans.get(root);
@@ -352,7 +353,8 @@ function hydrateKeyedRows(nodes, scope, root) {
   }
 }
 
-function renderNodes(nodes, scope, views, stack = [], textOnly = false, parent = null) {
+function renderNodes(nodes, scope, views, stack = [], textOnly = false, parent = null,
+  deferredText = null, textRun = scope[NATIVE_TEXT] && !deferredText ? {previousCR: false} : null) {
   let previous;
   if (parent && scope.__previousState && nodes.some((node) => node.type === "element" && !node.for)) {
     previous = new Map();
@@ -361,7 +363,23 @@ function renderNodes(nodes, scope, views, stack = [], textOnly = false, parent =
       if (template && !template.for) previous.set(template, child);
     }
   }
-  return nodes.flatMap((node) => renderNode(node, scope, views, stack, textOnly, previous));
+  // HEEx renders adjacent bindings without the hook's synthetic comments.
+  return nodes.flatMap((node) => {
+    const children = renderNode(node, scope, views, stack, textOnly, previous, deferredText, textRun);
+    if (textRun?.previousCR && node.type === "element" && children.length) textRun.previousCR = false;
+    return children;
+  });
+}
+
+function normalizeLineEndings(value) {
+  return value.replace(/\r\n?/g, "\n");
+}
+
+function joinLineEnding(source, value, textRun) {
+  if (!textRun || !source) return value;
+  const joinsPrevious = textRun.previousCR && source.startsWith("\n");
+  textRun.previousCR = source.endsWith("\r");
+  return joinsPrevious ? value.slice(1) : value;
 }
 
 function reuseMarker(element) {
@@ -371,15 +389,17 @@ function reuseMarker(element) {
   return [marker];
 }
 
-function renderNode(node, scope, views, stack, textOnly, previousChildren) {
+function renderNode(node, scope, views, stack, textOnly, previousChildren, deferredText, textRun) {
   if (node.type === "text") {
-    return [document.createTextNode(decodeEntities(node))];
+    return [document.createTextNode(joinLineEnding(node.value, decodeEntities(node), textRun))];
   }
   if (node.type === "binding") {
-    if (textOnly) return [document.createTextNode(display(evaluate(node.expr, scope)))];
-    return [document.createComment("live-lift:text"),
-      document.createTextNode(display(evaluate(node.expr, scope))),
-      document.createComment("live-lift:end")];
+    const value = display(evaluate(node.expr, scope));
+    const normalized = deferredText ? value : joinLineEnding(value, normalizeLineEndings(value), textRun);
+    const text = document.createTextNode(normalized);
+    deferredText?.push(text);
+    if (textOnly) return [text];
+    return [document.createComment("live-lift:text"), text, document.createComment("live-lift:end")];
   }
   if (node.type === "component") {
     if (stack.includes(node.module)) throw new Error(`Recursive LiveLift client component: ${node.module}`);
@@ -387,7 +407,9 @@ function renderNode(node, scope, views, stack, textOnly, previousChildren) {
     if (!component || component.component !== true) throw new Error(`Unknown LiveLift client component: ${node.module}`);
     const props = Object.fromEntries(node.props.map((prop) => [prop.name, evaluate(prop.expr, scope)]));
     validateState(props);
-    return renderNodes(component.template, {state: props}, views, [...stack, node.module]);
+    return renderNodes(component.template, {state: props, [NATIVE_TEXT]: scope[NATIVE_TEXT]},
+      views, [...stack, node.module],
+      false, null, null, textRun);
   }
   if (node.type !== "element") throw new Error(`Unsupported client node: ${node.type}`);
 
@@ -444,13 +466,15 @@ function renderElement(node, scope, key, views, stack, current) {
       const value = evaluate({type: "path", root: "state", fields: [attr.value]}, scope);
       element.hidden = value === false || value === null;
     } else if (attr.type === "dynamic") {
-      element.setAttribute(attr.name, display(evaluate(attr.value, scope)));
+      element.setAttribute(attr.name, normalizeLineEndings(display(evaluate(attr.value, scope))));
       element.setAttribute(`data-live-lift-bind-${attr.name}`, pathLabel(attr.value));
     } else if (attr.type === "native_dynamic") {
       const value = evaluate(attr.value, scope);
       if (attr.name !== "class" && Array.isArray(value)) throw new Error(`${attr.name} requires a scalar value`);
       const rendered = attr.name === "class" ? nativeClassValue(attr.value, value) : value === null || value === false ? null : display(value);
-      if (rendered !== null) element.setAttribute(attr.name, rendered === "true" && value === true ? "" : rendered);
+      if (rendered !== null) {
+        element.setAttribute(attr.name, rendered === "true" && value === true ? "" : normalizeLineEndings(rendered));
+      }
     } else if (attr.type === "params") {
       element.setAttribute("data-live-lift-params", JSON.stringify(evaluate(attr.value, scope)));
     } else if (attr.type === "boolean") {
@@ -466,8 +490,13 @@ function renderElement(node, scope, key, views, stack, current) {
   if (node.node_id !== null) element.setAttribute("data-live-lift-node-id", node.node_id);
   renderedTemplates.set(element, node);
   if (current) renderTargets.set(element, current);
-  element.append(...renderNodes(node.children, scope, views, stack, node.tag === "textarea", current));
-  node.format?.(element);
+  // Give generated formatters the original text so they can join CRLF across nodes.
+  const deferredText = node.format ? [] : null;
+  element.append(...renderNodes(node.children, scope, views, stack, node.tag === "textarea", current, deferredText));
+  if (deferredText) {
+    node.format(element);
+    for (const text of deferredText) text.data = normalizeLineEndings(text.data);
+  }
   return [element];
 }
 
@@ -1106,7 +1135,8 @@ export function createClientHook(views) {
         const selection = focused && typeof focused.selectionStart === "number"
           ? [focused.selectionStart, focused.selectionEnd] : null;
         reconcile(this.el, renderNodes(this.view.template,
-          {state, __previousState: previousState, __root: this.el}, this.viewRegistry, [], false, this.el));
+          {state, __previousState: previousState, __root: this.el, [NATIVE_TEXT]: this.optimistic},
+          this.viewRegistry, [], false, this.el));
         if (focused && focused.isConnected && document.activeElement !== focused) {
           focused.focus({preventScroll: true});
           if (selection && typeof focused.setSelectionRange === "function") {

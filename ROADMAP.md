@@ -702,8 +702,15 @@ de la fase 7.
 - **Verificado localmente:** La revisión cruzada encontró que el hook aceptaba etiquetas
   de flotantes no canónicas y que el generador difería de Elixir cerca de
   2^53. La corrección pasa el corpus, los navegadores y una comprobación
-  local con OTP 27; el hook mide 8.366 de los 10.000 bytes gzip autorizados.
+  local con OTP 27; el hook medía 8.366 de los 10.000 bytes gzip autorizados.
   [Spike y evidencia](docs/float-wire-canonical-spike.md).
+- **Verificado localmente:** El HTML inicial de Phoenix convierte CRLF y CR
+  a LF al parsearse. Las actualizaciones del hook conservan ahora ese valor
+  en atributos y texto, incluso cuando CR y LF pertenecen a bindings vecinos.
+  Las pruebas de Chromium, Firefox y WebKit comparan el DOM y los parámetros
+  de dos clics; `pre` y `textarea` mantienen cero diferencias en su corpus.
+  El hook mide 8.585 de 10.000 bytes gzip.
+  [Spike y regresión](docs/native-newline-parity-spike.md).
 - **Verificado:** El hook conserva el valor de atributos estáticos que
   contienen entidades HTML ambiguas, incluido un enlace con `&copy=plain`,
   después del primer render en Chromium, Firefox y WebKit.

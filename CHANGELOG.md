@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Preserve Phoenix's parsed newline values in native HEEx text and dynamic
+  attributes after client updates, including CRLF split across bindings.
 - Reject noncanonical float tags and tagged scalar root state in the
   browser, and match Elixir's float notation at the safe-integer boundary.
 - Preserve literal URL parameters such as `&copy=plain` when a client
