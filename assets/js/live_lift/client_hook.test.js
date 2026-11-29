@@ -462,6 +462,41 @@ test("native component accepts bounded nested event parameters", () => {
   assert.equal(hook.state.count, 2);
 });
 
+test("native component applies exact event parameter byte, field and depth limits", () => {
+  const run = (params, accepted) => {
+    const el = element({count: 1, step: 1});
+    el.dataset.liveLiftMode = "component";
+    const sent = [];
+    const hook = {
+      ...createClientHook({"App.Score": {
+        actions: {advance: (state) => ({...state, count: state.count + 1})},
+        template: "<output></output>",
+      }}),
+      el,
+      pushEventTo: (_target, _name, payload) => sent.push(payload),
+    };
+    hook.mounted();
+    if (accepted) {
+      assert.doesNotThrow(() => hook.sendOptimistic(el.controls.advance, "advance", params));
+      assert.equal(hook.state.count, 2);
+      assert.equal(sent.length, 1);
+    } else {
+      assert.throws(() => hook.sendOptimistic(el.controls.advance, "advance", params), /LiveLift event parameter/);
+      assert.equal(hook.state.count, 1);
+      assert.equal(hook.nextSequence, 1);
+      assert.deepEqual(sent, []);
+    }
+  };
+
+  run({note: "é".repeat(32766)}, true);
+  run({note: "é".repeat(32767)}, false);
+  const fields = Object.fromEntries(Array.from({length: 64}, (_, index) => [`f${index + 1}`, "x"]));
+  run(fields, true);
+  run({...fields, extra: "x"}, false);
+  run({a: {b: {c: {d: "x"}}}}, true);
+  run({a: {b: {c: {d: {e: "x"}}}}}, false);
+});
+
 test("native component rejects unpaired UTF-16 event params without changing state or sequence", () => {
   const el = element({count: 1, step: 1});
   el.dataset.liveLiftMode = "component";

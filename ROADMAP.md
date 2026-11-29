@@ -673,6 +673,10 @@ Inventario de trabajo pendiente y evidencia que debe verificarse para cerrar la 
   [Evidencia de CSP y del modelo de amenazas](docs/progress/7-script-csp.md).
 - **Previo:** Pruebas de prototype pollution y fuzzing del compilador para el subconjunto
   actual (1,000 expresiones generadas con semilla y comprobación sintáctica en Node).
+- **Verificado:** Los límites exactos de parámetros de eventos coinciden en
+  servidor y hook: 64 campos, 65.536 bytes UTF-8 y cuatro niveles; ambos
+  rechazan el siguiente valor antes de ejecutar la acción.
+  [Pruebas y límites](docs/progress/7-event-parameter-boundaries.md).
 - **Verificado:** Corpus HEEx nativo con 1,040 casos de paridad de DOM y
   128 casos rechazados comprobados por ambos parsers. Cubre condiciones,
   listas, componentes, slots, comandos JS, eventos y formularios.

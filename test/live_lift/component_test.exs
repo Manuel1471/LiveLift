@@ -695,6 +695,35 @@ defmodule LiveLift.ComponentTest do
     end
   end
 
+  test "event parameter budgets accept their exact boundaries and reject the next unit" do
+    exact_bytes = %{"note" => String.duplicate("é", 32_766)}
+    assert LiveLift.Component.sequence!(exact_bytes) == 0
+
+    assert_raise ArgumentError, ~r/event parameter size limit exceeded/, fn ->
+      LiveLift.Component.sequence!(%{"note" => String.duplicate("é", 32_767)})
+    end
+
+    exact_fields = Map.new(1..64, fn index -> {"f#{index}", "x"} end)
+    assert LiveLift.Component.sequence!(exact_fields) == 0
+
+    assert_raise ArgumentError, ~r/event parameter limit exceeded/, fn ->
+      LiveLift.Component.sequence!(Map.put(exact_fields, "extra", "x"))
+    end
+
+    assert LiveLift.Component.sequence!(%{"a" => %{"b" => %{"c" => %{"d" => "x"}}}}) == 0
+
+    assert_raise ArgumentError, fn ->
+      LiveLift.Component.sequence!(%{"a" => %{"b" => %{"c" => %{"d" => %{"e" => "x"}}}}})
+    end
+
+    assert LiveLift.Component.sequence!(%{"_live_lift_seq" => 9_007_199_254_740_991}) ==
+             9_007_199_254_740_991
+
+    assert_raise ArgumentError, ~r/invalid LiveLift event sequence/, fn ->
+      LiveLift.Component.sequence!(%{"_live_lift_seq" => 9_007_199_254_740_992})
+    end
+  end
+
   test "assign and update actions agree with generated JavaScript" do
     for {module, action, step} <- [{Counter, "inc", 1}, {AssignCounter, "add_two", 2}] do
       javascript = LiveLift.Client.Compiler.compile_module(module)
