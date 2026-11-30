@@ -10,7 +10,10 @@ defmodule LiveLift.Template do
   @native_dynamic_attributes ~w(class title aria-label value id data-live-lift-draft)
   @events ~w($click $server $input $change $submit)
   @void_tags ~w(area base br col embed hr img input link meta param source track wbr)
-  @forbidden_tags ~w(script iframe object embed base link meta style foreignobject animate animatecolor animatemotion animatetransform set)
+  @forbidden_tags ~w(script iframe object embed base link meta style xmp noembed noframes plaintext noscript template listing foreignobject animate animatecolor animatemotion animatetransform set)
+  # WHATWG HTML, "The rules for parsing tokens in foreign content".
+  # https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inforeign
+  @svg_exit_tags ~w(b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var)
 
   @spec compile(String.t(), String.t()) :: list(map())
   def compile(source, file \\ "nofile") when is_binary(source) do
@@ -39,7 +42,7 @@ defmodule LiveLift.Template do
             "#{file}: render_slot(@inner_block) requires a native local function component"
     end
 
-    tree
+    validate_expanded_elements!(tree, file, nil, false)
   end
 
   def compile_parsed(nodes, file, {:liveview, events}) do
@@ -52,7 +55,7 @@ defmodule LiveLift.Template do
       |> Enum.map(&adapt_liveview_node(&1, file, events))
       |> Enum.map(&convert_node(&1, file))
       |> expand_local_components(local_components, file, events, [])
-      |> validate_expanded_forms!(events)
+      |> validate_expanded_elements!(file, events, false)
 
     if line = default_slot_line(tree) do
       Diagnostic.error!(
@@ -316,32 +319,76 @@ defmodule LiveLift.Template do
 
   defp validate_change_control!(_tag, _attrs, _file, _line, _events), do: :ok
 
-  defp validate_expanded_forms!(nodes, events) do
+  defp validate_expanded_elements!(nodes, file, events, in_svg?) do
     Enum.map(nodes, fn
-      %{tag: "form", attrs: attrs, children: children, form_file: file, line: line} = node ->
-        descendants = form_elements(children)
+      %{type: "element", tag: tag, children: children} = node ->
+        name = String.downcase(tag, :ascii)
+        svg? = in_svg? or name == "svg"
+        source_file = Map.get(node, :source_file, file)
 
-        if Enum.any?(descendants, &marked_binding?(&1.attrs, ["phx-change"], events)) do
+        if in_svg? and exits_svg?(name, node.attrs) do
           Diagnostic.error!(
-            "E063",
-            file,
-            line,
-            "@client input phx-change inside a form is not supported yet; put phx-change on the form or keep this event on the server"
+            "E064",
+            source_file,
+            node.line,
+            "<#{tag}> ends SVG parsing in HTML; move this HTML outside the SVG element"
           )
         end
 
-        if marked_binding?(attrs, ~w(phx-change phx-submit), events) do
-          validate_form!(descendants, file, line)
+        if name == "title" and not svg? and not Enum.all?(children, &plain_title_text?/1) do
+          Diagnostic.error!(
+            "E064",
+            source_file,
+            node.line,
+            "HTML <#{tag}> supports only plain static text; use plain text or render this markup in LiveView outside the LiveLift island"
+          )
         end
 
-        %{node | children: validate_expanded_forms!(children, events)} |> Map.delete(:form_file)
+        if tag == "form" and events != nil do
+          validate_expanded_form!(node, source_file, events)
+        end
 
-      %{type: "element", children: children} = node ->
-        %{node | children: validate_expanded_forms!(children, events)}
+        child_svg? = svg? and name not in ~w(title desc)
+        children = validate_expanded_elements!(children, file, events, child_svg?)
+        %{node | children: children} |> Map.delete(:source_file)
+
+      %{type: "component", module: module, line: line} when in_svg? ->
+        Diagnostic.error!(
+          "E064",
+          file,
+          line,
+          "cannot verify the SVG content of legacy component #{module}; move this component outside the SVG element"
+        )
 
       node ->
         node
     end)
+  end
+
+  defp exits_svg?("font", attrs),
+    do: Enum.any?(attrs, &(String.downcase(&1.name, :ascii) in ~w(color face size)))
+
+  defp exits_svg?(tag, _attrs), do: tag in @svg_exit_tags
+
+  # HTML title parses its contents as RCDATA, including would-be comments.
+  defp plain_title_text?(%{type: "text", value: value}), do: not String.contains?(value, "<")
+  defp plain_title_text?(_node), do: false
+
+  defp validate_expanded_form!(node, file, events) do
+    descendants = form_elements(node.children)
+
+    if Enum.any?(descendants, &marked_binding?(&1.attrs, ["phx-change"], events)) do
+      Diagnostic.error!(
+        "E063",
+        file,
+        node.line,
+        "@client input phx-change inside a form is not supported yet; put phx-change on the form or keep this event on the server"
+      )
+    end
+
+    if marked_binding?(node.attrs, ~w(phx-change phx-submit), events) do
+      validate_form!(descendants, file, node.line)
+    end
   end
 
   defp form_elements(nodes) do
@@ -595,7 +642,12 @@ defmodule LiveLift.Template do
     end
 
     if String.downcase(tag) in @forbidden_tags do
-      Diagnostic.error!("E064", file, meta.line, "unsafe client template tag: #{tag}")
+      Diagnostic.error!(
+        "E064",
+        file,
+        meta.line,
+        "unsafe client template tag: #{tag}; use a supported HTML element or render this markup in LiveView outside the LiveLift island"
+      )
     end
 
     directive = fn name -> Enum.find(attrs, fn {attr_name, _, _} -> attr_name == name end) end
@@ -740,8 +792,8 @@ defmodule LiveLift.Template do
 
       %{type: "element", children: children} = node ->
         children = expand_local_components(children, components, file, events, stack)
-        node = if node.tag == "form", do: Map.put(node, :form_file, file), else: node
-        [%{node | children: children}]
+
+        [Map.put(%{node | children: children}, :source_file, file)]
 
       node ->
         [node]

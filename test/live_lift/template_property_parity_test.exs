@@ -163,6 +163,145 @@ defmodule LiveLift.TemplatePropertyParityTest do
     end
   end
 
+  test "raw-text HTML tags are rejected with parser parity diagnostics" do
+    file = "raw_text_template.heex"
+
+    tags = [
+      {"xmp", "xMp"},
+      {"noembed", "noEmbed"},
+      {"noframes", "noFrames"},
+      {"plaintext", "plainText"},
+      {"noscript", "noScript"}
+    ]
+
+    for {lowercase, mixed_case} <- tags,
+        tag <- [lowercase, mixed_case] do
+      source = "<#{tag}>safe text</#{tag}>"
+
+      diagnostics =
+        for parser <- [Parser, FallbackParser] do
+          nodes = parser.parse!(source, file, 40)
+
+          error =
+            assert_raise ArgumentError, fn ->
+              Template.compile_parsed(nodes, file, {:liveview, []})
+            end
+
+          message = Exception.message(error)
+          assert message =~ "#{file}:40:"
+          assert message =~ "unsafe client template tag"
+          assert message =~ "use a supported HTML element"
+          assert message =~ "render this markup in LiveView"
+
+          [_, line, code] =
+            Regex.run(~r/^#{Regex.escape(file)}:(\d+)(?::\d+)?:.*\((E\d+)\)/, message)
+
+          {line, code}
+        end
+
+      assert diagnostics == [{"40", "E064"}, {"40", "E064"}]
+    end
+
+    for {source, tag} <- [
+          {~S(<pre>{@value}</pre>), "pre"},
+          {~S(<textarea>{@value}</textarea>), "textarea"}
+        ],
+        parser <- [Parser, FallbackParser] do
+      assert [%{tag: ^tag}] =
+               parser.parse!(source, file, 40)
+               |> Template.compile_parsed(file, {:liveview, []})
+    end
+  end
+
+  test "template listing and non-text HTML title content are rejected" do
+    file = "raw_text_container_template.heex"
+
+    cases = [
+      {~S(<template><span>{@value}</span></template>), 40, "use a supported HTML element",
+       "render this markup in LiveView"},
+      {"<div>\n  <listing><span>{@value}</span></listing>\n</div>", 41,
+       "use a supported HTML element", "render this markup in LiveView"},
+      {"<div>\n  <title>{@value}</title>\n</div>", 41, "use plain text",
+       "render this markup in LiveView"},
+      {"<div>\n  <title><b>Page title</b></title>\n</div>", 41, "use plain text",
+       "render this markup in LiveView"},
+      {"<svg>\n<g>\n<div>\n<title><b>Example</b></title>\n</div>\n</g>\n</svg>", 42,
+       "move this HTML outside the SVG element", "<div> ends SVG parsing in HTML"},
+      {~S(<svg><font CoLoR='red'>Example</font></svg>), 40,
+       "move this HTML outside the SVG element", "<font> ends SVG parsing in HTML"},
+      {~S(<svg><desc><title>{@value}</title></desc></svg>), 40, "use plain text",
+       "render this markup in LiveView"}
+    ]
+
+    for {source, line, guidance, alternative} <- cases do
+      diagnostics =
+        for parser <- [Parser, FallbackParser] do
+          nodes = parser.parse!(source, file, 40)
+
+          error =
+            assert_raise ArgumentError, fn ->
+              Template.compile_parsed(nodes, file, {:liveview, []})
+            end
+
+          message = Exception.message(error)
+          assert message =~ "#{file}:#{line}:"
+          assert message =~ "(E064)"
+          assert message =~ guidance
+          assert message =~ alternative
+
+          [_, diagnostic_line, code] =
+            Regex.run(~r/^#{Regex.escape(file)}:(\d+)(?::\d+)?:.*\((E\d+)\)/, message)
+
+          {diagnostic_line, code}
+        end
+
+      assert diagnostics == [{Integer.to_string(line), "E064"}, {Integer.to_string(line), "E064"}]
+    end
+
+    accepted = [
+      {~S(<title>Plain page title</title>), "title"},
+      {~S(<svg><title>{@value}</title></svg>), "svg"},
+      {~S(<svg><title><span>x</span></title></svg>), "svg"},
+      {~S(<svg><font id='ok'></font></svg>), "svg"},
+      {~S(<svg><desc><div>HTML description</div></desc></svg>), "svg"}
+    ]
+
+    for {source, tag} <- accepted, parser <- [Parser, FallbackParser] do
+      assert [%{tag: ^tag}] =
+               parser.parse!(source, file, 40)
+               |> Template.compile_parsed(file, {:liveview, []})
+    end
+
+    legacy_component = ~S(<svg><g><Other.Widget /></g></svg>)
+
+    for parser <- [Parser, FallbackParser] do
+      nodes = parser.parse!(legacy_component, file, 40)
+
+      error =
+        assert_raise ArgumentError, fn ->
+          Template.compile_parsed(nodes, file, :legacy)
+        end
+
+      message = Exception.message(error)
+      assert message =~ "#{file}:40:"
+      assert message =~ "(E064)"
+      assert message =~ "cannot verify the SVG content of legacy component Other.Widget"
+      assert message =~ "move this component outside the SVG element"
+
+      assert [%{type: "component", module: "Other.Widget"}] =
+               parser.parse!(~S(<Other.Widget />), file, 40)
+               |> Template.compile_parsed(file, :legacy)
+
+      for container <- ["title", "desc"] do
+        source = "<svg><#{container}><Other.Widget /></#{container}></svg>"
+
+        assert [%{children: [%{children: [%{type: "component", module: "Other.Widget"}]}]}] =
+                 parser.parse!(source, file, 40)
+                 |> Template.compile_parsed(file, :legacy)
+      end
+    end
+  end
+
   test "unsupported HEEx forms retain source diagnostics under generated nesting" do
     rejected = [
       {~S(<p><b></p>), "E065"},

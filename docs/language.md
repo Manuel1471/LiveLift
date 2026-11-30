@@ -65,6 +65,11 @@ Inline SVG icons and drawings keep their SVG element and attribute names
 during client updates. Template expression and attribute restrictions
 still apply inside SVG. Keep SVG animation and `foreignObject` on the
 server.
+HTML elements with special parser modes, including `template`, `noscript`,
+`xmp`, and `listing`, stay outside the opted-in client template. A dynamic
+HTML `title` also stays on the server; plain static title text and SVG
+`title` are supported. LiveLift reports `E064` with the source line when
+these boundaries are crossed.
 Native `~H` may call a local function component (`<.badge label={@label} />`)
 defined in the same LiveComponent with one literal `~H` body and explicit
 props. Named props may end in `?` or `!`, as in `invalid?={@invalid}` in

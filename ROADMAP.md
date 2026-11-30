@@ -748,6 +748,15 @@ de la fase 7.
   devuelven `E062` con línea y una salida hacia el servidor para las tres
   formas comprobadas.
   [Cobertura y límite](docs/progress/7-heex-fuzzing.md#unsupported-let-bindings).
+- **Verificado localmente:** Los elementos HTML de texto crudo o parseo
+  especial (`xmp`, `noembed`, `noframes`, `plaintext`, `noscript`, `listing`,
+  `template`) causaban diferencias entre el HTML inicial y el render cliente
+  en los tres navegadores. Ambos parsers ahora los rechazan con `E064` y
+  línea de origen. Un `title` HTML admite texto estático, pero rechaza
+  bindings y nodos estructurales; el `title` SVG permanece disponible.
+  La validación detecta HTML que expulsa al navegador del namespace SVG,
+  incluso tras expandir componentes locales.
+  [Spike y límite](docs/raw-text-html-spike.md).
 - **Verificado:** Ambos parsers omiten los comentarios HEEx, incluso dentro
   de comentarios HTML, y ubican los cierres ausentes. El corpus diferencial
   compara 768 renders de Phoenix, incluidos los estados con comentarios.

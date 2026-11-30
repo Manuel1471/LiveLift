@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- Reject HTML elements with special parsing that would produce different
+  initial and client-rendered DOM, and dynamic HTML `title` contents, with a
+  source-located `E064` diagnostic. SVG `title` remains supported.
 - Preserve Phoenix's parsed newline values in native HEEx text and dynamic
   attributes after client updates, including CRLF split across bindings.
 - Reject noncanonical float tags and tagged scalar root state in the
