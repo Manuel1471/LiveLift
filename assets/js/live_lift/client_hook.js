@@ -467,13 +467,20 @@ function renderNode(node, scope, views, stack, textOnly, previousChildren, defer
         }
       }
       const name = elementName(node);
-      for (const element of parent.children) {
-        const key = element.getAttribute(KEY_ATTR);
-        if (key !== null && element.localName === name &&
-            element.getAttribute(NODE_ID_ATTR) === node.node_id) {
-          existing.set(key, element);
+      const collect = (list) => {
+        for (const element of list) {
+          if (name === "tr" && parent.localName === "table" && element.localName === "tbody") {
+            collect(element.children);
+            continue;
+          }
+          const key = element.getAttribute(KEY_ATTR);
+          if (key !== null && element.localName === name &&
+              element.getAttribute(NODE_ID_ATTR) === node.node_id) {
+            existing.set(key, element);
+          }
         }
-      }
+      };
+      collect(parent.children);
     }
     const out = [];
     for (const item of items) {
