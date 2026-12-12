@@ -1037,3 +1037,674 @@ test("an offline replay conflict restores the server snapshot and clears the que
   assert.equal(hook.pending.length, 0);
   assert.equal(hook.serverRevision, 3);
 });
+
+function createMiniDom() {
+  class FakeNode {
+    constructor(nodeType, nodeValue = null) {
+      this.nodeType = nodeType;
+      this.nodeValue = nodeValue;
+      this.parentNode = null;
+      this.childNodes = [];
+    }
+    get firstChild() { return this.childNodes[0] ?? null; }
+    get nextSibling() {
+      if (!this.parentNode) return null;
+      const index = this.parentNode.childNodes.indexOf(this);
+      return this.parentNode.childNodes[index + 1] ?? null;
+    }
+    get isConnected() {
+      let current = this;
+      while (current.parentNode) current = current.parentNode;
+      return current === doc.body;
+    }
+    remove() {
+      if (!this.parentNode) return;
+      const index = this.parentNode.childNodes.indexOf(this);
+      if (index !== -1) this.parentNode.childNodes.splice(index, 1);
+      this.parentNode = null;
+    }
+  }
+
+  class FakeElement extends FakeNode {
+    constructor(tag, namespace = null) {
+      super(1);
+      this.namespaceURI = namespace;
+      this.localName = namespace ? tag : tag.toLowerCase();
+      this.tagName = namespace ? tag : tag.toUpperCase();
+      this._attrs = new Map();
+      this.dataset = {};
+      this.hidden = false;
+      this._listeners = [];
+      this.ownerDocument = doc;
+    }
+    get id() { return this._attrs.get("id") ?? ""; }
+    set id(value) { this._attrs.set("id", String(value)); }
+    get defaultValue() {
+      return this.localName === "input" ? (this._attrs.get("value") ?? "") : undefined;
+    }
+    set defaultValue(value) {
+      if (this.localName === "input") this._attrs.set("value", String(value));
+    }
+    get value() {
+      if (this.localName === "input") return this._dirtyValue ? this._value : this.defaultValue;
+      return this._value;
+    }
+    set value(value) {
+      this._value = String(value);
+      if (this.localName === "input") this._dirtyValue = true;
+    }
+    get children() { return this.childNodes.filter((n) => n.nodeType === 1); }
+    get firstElementChild() { return this.children[0] ?? null; }
+    get nextElementSibling() {
+      if (!this.parentNode) return null;
+      const siblings = this.parentNode.children;
+      return siblings[siblings.indexOf(this) + 1] ?? null;
+    }
+    get attributes() {
+      return [...this._attrs.entries()].map(([name, value]) => ({
+        name, value, cloneNode: () => ({name, value}),
+      }));
+    }
+    getAttribute(name) { return this._attrs.has(name) ? this._attrs.get(name) : null; }
+    setAttribute(name, value) { this._attrs.set(name, String(value)); }
+    setAttributeNode(attr) { this._attrs.set(attr.name, String(attr.value)); }
+    removeAttribute(name) { this._attrs.delete(name); }
+    hasAttribute(name) { return this._attrs.has(name); }
+    hasChildNodes() { return this.childNodes.length > 0; }
+    contains(node) {
+      let current = node;
+      while (current) {
+        if (current === this) return true;
+        current = current.parentNode;
+      }
+      return false;
+    }
+    append(...nodes) {
+      for (const node of nodes) {
+        node.remove();
+        node.parentNode = this;
+        this.childNodes.push(node);
+      }
+    }
+    insertBefore(node, reference) {
+      node.remove();
+      node.parentNode = this;
+      if (!reference) {
+        this.childNodes.push(node);
+        return node;
+      }
+      const index = this.childNodes.indexOf(reference);
+      if (index === -1) this.childNodes.push(node);
+      else this.childNodes.splice(index, 0, node);
+      return node;
+    }
+    querySelectorAll(selector) {
+      const results = [];
+      const visit = (node) => {
+        for (const child of node.children) {
+          if (selector === "[data-live-lift-key]" && child.hasAttribute("data-live-lift-key")) results.push(child);
+          else if (selector === "input, textarea" && (child.localName === "input" || child.localName === "textarea")) results.push(child);
+          visit(child);
+        }
+      };
+      visit(this);
+      return results;
+    }
+    addEventListener(type, listener, options) {
+      const capture = typeof options === "boolean" ? options : Boolean(options?.capture);
+      const signal = typeof options === "object" ? options?.signal : undefined;
+      if (signal?.aborted) return;
+      const record = {type, listener, capture};
+      this._listeners.push(record);
+      signal?.addEventListener("abort", () => this.removeEventListener(type, listener, capture), {once: true});
+    }
+    removeEventListener(type, listener, options) {
+      const capture = typeof options === "boolean" ? options : Boolean(options?.capture);
+      const index = this._listeners.findIndex((r) => r.type === type && r.listener === listener && r.capture === capture);
+      if (index !== -1) this._listeners.splice(index, 1);
+    }
+    focus() { doc.activeElement = this; }
+  }
+
+  const doc = {
+    activeElement: null,
+    createdTags: [],
+    defaultView: null,
+    createElement(tag) {
+      this.createdTags.push(tag);
+      return new FakeElement(tag);
+    },
+    createElementNS(ns, tag) {
+      this.createdTags.push(tag);
+      return new FakeElement(tag, ns);
+    },
+    createTextNode(text) {
+      const node = new FakeNode(3, String(text));
+      node.data = node.nodeValue;
+      return node;
+    },
+    createComment(text) { return new FakeNode(8, String(text)); },
+  };
+  doc.body = new FakeElement("body");
+  return doc;
+}
+
+async function withDocument(doc, fn) {
+  const previous = globalThis.document;
+  globalThis.document = doc;
+  try {
+    return await fn();
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+}
+
+test("hydrates :if, keyed :for, implicit tbody, and SVG camelCase elements", async () => {
+  const svgSource = readFileSync(new URL("./svg_elements.js", import.meta.url), "utf8");
+  const {__liveLiftPrepareSvg} = await import(
+    `data:text/javascript,${encodeURIComponent(svgSource + "\nexport {__liveLiftPrepareSvg};")}`
+  );
+  const doc = createMiniDom();
+  const root = doc.createElement("div");
+  doc.body.append(root);
+  root.dataset = {
+    liveLiftModule: "App.Hydrate",
+    liveLiftMode: "component",
+    liveLiftState: JSON.stringify({
+      show: true,
+      rows: [{id: "r1"}, {id: "r2"}],
+      grads: [{id: "g1"}],
+    }),
+  };
+
+  // SSR DOM: conditional banner, table with implicit tbody + rows + tfoot, and SVG with camelCase elements.
+  const banner = doc.createElement("p");
+  const table = doc.createElement("table");
+  const tbody = doc.createElement("tbody");
+  const tr1 = doc.createElement("tr");
+  tr1.id = "r1";
+  const tr2 = doc.createElement("tr");
+  tr2.id = "r2";
+  tbody.append(tr1, tr2);
+  const tfoot = doc.createElement("tfoot");
+  table.append(tbody, tfoot);
+
+  const svgNs = "http://www.w3.org/2000/svg";
+  const svg = doc.createElementNS(svgNs, "svg");
+  const defs = doc.createElementNS(svgNs, "defs");
+  const grad = doc.createElementNS(svgNs, "linearGradient");
+  grad.id = "g1";
+  const clip = doc.createElementNS(svgNs, "clipPath");
+  defs.append(grad, clip);
+  svg.append(defs);
+  root.append(banner, table, svg);
+
+  const template = __liveLiftPrepareSvg([
+    {
+      type: "element", tag: "p", node_id: "n-banner",
+      if: {type: "path", root: "state", fields: ["show"]},
+      attrs: [], children: [],
+    },
+    {
+      type: "element", tag: "table", node_id: null, attrs: [],
+      children: [
+        {
+          type: "element", tag: "tr", node_id: "n-row",
+          for: {var: "row", source: {type: "path", root: "state", fields: ["rows"]}},
+          key: {type: "path", root: "row", fields: ["id"]},
+          attrs: [{type: "native_dynamic", name: "id", value: {type: "path", root: "row", fields: ["id"]}}],
+          children: [],
+        },
+        {type: "element", tag: "tfoot", node_id: "n-foot", if: {type: "path", root: "state", fields: ["show"]}, attrs: [], children: []},
+      ],
+    },
+    {
+      type: "element", tag: "svg", node_id: null, attrs: [],
+      children: [
+        {
+          type: "element", tag: "defs", node_id: null, attrs: [],
+          children: [
+            {
+              type: "element", tag: "lineargradient", node_id: "n-grad",
+              for: {var: "g", source: {type: "path", root: "state", fields: ["grads"]}},
+              key: {type: "path", root: "g", fields: ["id"]},
+              attrs: [{type: "native_dynamic", name: "id", value: {type: "path", root: "g", fields: ["id"]}}],
+              children: [],
+            },
+            {
+              type: "element", tag: "clippath", node_id: "n-clip",
+              if: {type: "path", root: "state", fields: ["show"]},
+              attrs: [], children: [],
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+
+  await withDocument(doc, () => {
+    const hook = {...createClientHook({"App.Hydrate": {actions: {}, template}}), el: root};
+    hook.mounted();
+    assert.equal(banner.getAttribute("data-live-lift-node-id"), "n-banner");
+    assert.equal(tr1.getAttribute("data-live-lift-key"), "r1");
+    assert.equal(tr1.getAttribute("data-live-lift-node-id"), "n-row");
+    assert.equal(tr2.getAttribute("data-live-lift-key"), "r2");
+    assert.equal(tr2.getAttribute("data-live-lift-node-id"), "n-row");
+    assert.equal(tfoot.getAttribute("data-live-lift-node-id"), "n-foot");
+    assert.equal(grad.getAttribute("data-live-lift-key"), "g1");
+    assert.equal(grad.getAttribute("data-live-lift-node-id"), "n-grad");
+    assert.equal(clip.getAttribute("data-live-lift-node-id"), "n-clip");
+    hook.destroyed();
+  });
+});
+
+test("lazy load hydrates SSR rows from initial snapshot before reconciling updated state", async () => {
+  const doc = createMiniDom();
+  const root = doc.createElement("div");
+  doc.body.append(root);
+  root.dataset = {
+    liveLiftModule: "App.LazyRows",
+    liveLiftMode: "component",
+    liveLiftState: JSON.stringify({rows: [{id: "a", label: "A"}, {id: "b", label: "B"}]}),
+  };
+
+  const ul = doc.createElement("ul");
+  const liA = doc.createElement("li");
+  liA.id = "a";
+  liA.append(doc.createTextNode("A"));
+  const liB = doc.createElement("li");
+  liB.id = "b";
+  liB.append(doc.createTextNode("B"));
+  ul.append(liA, liB);
+  root.append(ul);
+
+  const template = [
+    {
+      type: "element", tag: "ul", node_id: null, attrs: [],
+      children: [
+        {
+          type: "element", tag: "li", node_id: "row",
+          for: {var: "row", source: {type: "path", root: "state", fields: ["rows"]}},
+          key: {type: "path", root: "row", fields: ["id"]},
+          attrs: [{type: "native_dynamic", name: "id", value: {type: "path", root: "row", fields: ["id"]}}],
+          children: [{type: "binding", expr: {type: "path", root: "row", fields: ["label"]}}],
+        },
+      ],
+    },
+  ];
+
+  let resolve;
+  const loaded = new Promise((done) => { resolve = done; });
+  await withDocument(doc, async () => {
+    const hook = {...createClientHook({"App.LazyRows": () => loaded}), el: root};
+    const pendingMount = hook.mounted();
+    // LiveView updates dataset while the lazy chunk is still loading, reordering rows and adding a third.
+    root.dataset.liveLiftState = JSON.stringify({
+      rows: [{id: "b", label: "B2"}, {id: "a", label: "A"}, {id: "c", label: "C"}],
+    });
+    hook.updated();
+
+    resolve({views: {"App.LazyRows": {actions: {}, template}}});
+    await pendingMount;
+
+    assert.equal(root.dataset.liveLiftLoad, "ready");
+    // Existing SSR elements were hydrated from the original snapshot and preserved across reconciliation.
+    assert.equal(ul.children.length, 3);
+    assert.equal(ul.children[0], liB);
+    assert.equal(ul.children[1], liA);
+    assert.equal(ul.children[2].id, "c");
+    assert.equal(liB.getAttribute("data-live-lift-key"), "b");
+    assert.equal(liA.getAttribute("data-live-lift-key"), "a");
+    hook.destroyed();
+  });
+});
+
+test("applyAuthoritative recovers cleanly when pending action replay throws", () => {
+  const el = element({count: 0, step: 1});
+  el.dataset.liveLiftMode = "component";
+  const hook = {
+    ...createClientHook({"App.Score": {
+      actions: {
+        advance: (state) => {
+          if (state.count === 5) throw new Error("cannot advance from 5");
+          return {...state, count: state.count + 1};
+        },
+      },
+      template: "<output></output>",
+    }}),
+    el,
+    pushEventTo: () => {},
+  };
+  hook.mounted();
+  hook.sendOptimistic(el.controls.advance, "advance", {});
+  hook.sendOptimistic(el.controls.advance, "advance", {});
+  assert.equal(hook.state.count, 2);
+  assert.equal(hook.pending.length, 2);
+
+  // Server acknowledges seq 1 with a new authoritative state (count: 5) that makes replaying seq 2 throw.
+  assert.throws(
+    () => hook.applyAuthoritative(2, {count: 5, step: 1}, 1),
+    {message: "LiveLift replay conflict; pending actions were dropped"},
+  );
+  assert.deepEqual(hook.authoritativeState, {count: 5, step: 1});
+  assert.deepEqual(hook.state, {count: 5, step: 1});
+  assert.equal(hook.serverRevision, 2);
+  assert.equal(hook.ackSequence, 1);
+  assert.equal(hook.pending.length, 0);
+  assert.equal(hook.recovery, null);
+  assert.equal(el.countNode.textContent, "5");
+});
+
+test("render tolerates selectionStart and setSelectionRange throwing InvalidStateError", async () => {
+  const doc = createMiniDom();
+  const root = doc.createElement("div");
+  doc.body.append(root);
+  root.dataset = {
+    liveLiftModule: "App.Input",
+    liveLiftMode: "component",
+    liveLiftState: JSON.stringify({label: "one"}),
+  };
+
+  const template = [
+    {type: "element", tag: "input", node_id: null, attrs: [{type: "static", name: "type", value: "email"}], children: []},
+    {type: "element", tag: "span", node_id: null, attrs: [], children: [{type: "text", value: "plain text"}]},
+  ];
+
+  await withDocument(doc, () => {
+    const hook = {...createClientHook({"App.Input": {actions: {}, template}}), el: root};
+    hook.mounted();
+    const input = root.children[0];
+    // Plain static text should bypass decodeEntities's <i> element creation.
+    assert.ok(!doc.createdTags.includes("i"));
+
+    // Case 1: reading selectionStart throws InvalidStateError.
+    Object.defineProperty(input, "selectionStart", {
+      configurable: true,
+      get() { throw new DOMException("InvalidStateError", "InvalidStateError"); },
+    });
+    doc.activeElement = input;
+    assert.doesNotThrow(() => hook.render({label: "two"}));
+
+    // Case 2: selectionStart returns a number, but setSelectionRange throws InvalidStateError after refocus.
+    Object.defineProperty(input, "selectionStart", {configurable: true, get: () => 0});
+    Object.defineProperty(input, "selectionEnd", {configurable: true, get: () => 2});
+    input.setSelectionRange = () => { throw new DOMException("InvalidStateError", "InvalidStateError"); };
+    const originalFocus = input.focus.bind(input);
+    // Simulate focus being lost during reconcile so render() restores focus and calls setSelectionRange.
+    doc.activeElement = input;
+    const origInsert = root.insertBefore.bind(root);
+    root.insertBefore = (...args) => {
+      doc.activeElement = null;
+      return origInsert(...args);
+    };
+    input.focus = () => originalFocus();
+    assert.doesNotThrow(() => hook.render({label: "three"}));
+    assert.equal(doc.activeElement, input);
+    hook.destroyed();
+  });
+});
+
+test("destroyed() cleans up form_drafts observer/listeners and class_commands listener", async () => {
+  const draftsSource = readFileSync(new URL("./form_drafts.js", import.meta.url), "utf8");
+  const classesSource = readFileSync(new URL("./class_commands.js", import.meta.url), "utf8");
+  const {__liveLiftPrepareDrafts} = await import(
+    `data:text/javascript,${encodeURIComponent(draftsSource + "\nexport {__liveLiftPrepareDrafts};")}`
+  );
+  const {__liveLiftPrepareClasses} = await import(
+    `data:text/javascript,${encodeURIComponent(classesSource + "\nexport {__liveLiftPrepareClasses};")}`
+  );
+
+  const doc = createMiniDom();
+  let observerConnected = 0;
+  let observerDisconnected = 0;
+  doc.defaultView = {
+    location: {pathname: "/items"},
+    sessionStorage: {getItem: () => null, setItem: () => {}, removeItem: () => {}},
+    setTimeout,
+    MutationObserver: class {
+      observe() { observerConnected += 1; }
+      disconnect() { observerDisconnected += 1; }
+    },
+  };
+
+  const root = doc.createElement("div");
+  doc.body.append(root);
+  root.id = "draft-root";
+  root.dataset = {
+    liveLiftModule: "App.Form",
+    liveLiftMode: "component",
+    liveLiftState: JSON.stringify({count: 0}),
+  };
+
+  const view = {
+    actions: {},
+    template: [],
+    prepare: (el) => {
+      __liveLiftPrepareDrafts(el);
+      __liveLiftPrepareClasses(el, {'[["add_class",{"names":["open"]}]]': [["add_class", {names: ["open"]}]]});
+    },
+  };
+
+  await withDocument(doc, () => {
+    const hook = {...createClientHook({"App.Form": view}), el: root};
+    hook.mounted();
+    assert.equal(observerConnected, 1);
+    assert.equal(observerDisconnected, 0);
+    // Input + reset (drafts) + click (classes) + hook's own listeners are registered.
+    assert.ok(root._listeners.some((l) => l.type === "reset"));
+
+    hook.destroyed();
+    assert.equal(observerDisconnected, 1);
+    assert.equal(root._listeners.length, 0);
+
+    // Remounting on the same element re-attaches drafts cleanly because root was removed from WeakSet.
+    hook.mounted();
+    assert.equal(observerConnected, 2);
+    hook.destroyed();
+    assert.equal(observerDisconnected, 2);
+    assert.equal(root._listeners.length, 0);
+  });
+});
+
+test("debounced input preserves in-progress typing across unrelated renders and updates on reset", async () => {
+  const doc = createMiniDom();
+  const root = doc.createElement("div");
+  doc.body.append(root);
+  root.dataset = {
+    liveLiftModule: "App.Search",
+    liveLiftMode: "component",
+    liveLiftState: JSON.stringify({query: "init", count: 0}),
+  };
+
+  const template = [
+    {
+      type: "element", tag: "input", node_id: null,
+      attrs: [
+        {type: "static", name: "type", value: "text"},
+        {type: "static", name: "phx-debounce", value: "300"},
+        {type: "native_dynamic", name: "value", value: {type: "path", root: "state", fields: ["query"]}},
+      ],
+      children: [],
+    },
+    {
+      type: "element", tag: "input", node_id: null,
+      attrs: [
+        {type: "static", name: "type", value: "text"},
+        {type: "native_dynamic", name: "value", value: {type: "path", root: "state", fields: ["query"]}},
+      ],
+      children: [],
+    },
+    {
+      type: "element", tag: "span", node_id: null, attrs: [],
+      children: [{type: "binding", expr: {type: "path", root: "state", fields: ["count"]}}],
+    },
+  ];
+
+  await withDocument(doc, () => {
+    const hook = {...createClientHook({"App.Search": {actions: {}, template}}), el: root};
+    hook.mounted();
+
+    const [debouncedInput, immediateInput, counter] = root.children;
+    assert.equal(debouncedInput.value, "init");
+    assert.equal(debouncedInput.defaultValue, "init");
+    assert.equal(immediateInput.value, "init");
+
+    // User types into both inputs before debounce fires; an unrelated state update triggers render().
+    debouncedInput.value = "init typing";
+    immediateInput.value = "unsanitized";
+    hook.render({query: "init", count: 1}, {query: "init", count: 0});
+
+    assert.equal(counter.childNodes[1].nodeValue, "1");
+    assert.equal(debouncedInput.value, "init typing");
+    assert.equal(debouncedInput.defaultValue, "init");
+    // Non-debounced controlled inputs still reconcile to the rendered value.
+    assert.equal(immediateInput.value, "init");
+
+    // When the bound assign actually changes (e.g. reset or authoritative correction), value updates.
+    hook.render({query: "", count: 1}, {query: "init", count: 1});
+    assert.equal(debouncedInput.value, "");
+    assert.equal(debouncedInput.defaultValue, "");
+
+    // Subsequent unrelated renders continue preserving new in-progress typing.
+    debouncedInput.value = "next draft";
+    hook.render({query: "", count: 2}, {query: "", count: 1});
+    assert.equal(debouncedInput.value, "next draft");
+    assert.equal(debouncedInput.defaultValue, "");
+    hook.destroyed();
+  });
+});
+
+test(":for reuses keyed rows from its parent container without scanning the island root", async () => {
+  const doc = createMiniDom();
+  const root = doc.createElement("div");
+  doc.body.append(root);
+  root.dataset = {
+    liveLiftModule: "App.MultiList",
+    liveLiftMode: "component",
+    liveLiftState: JSON.stringify({
+      left: [{id: "l1", label: "L1"}, {id: "l2", label: "L2"}],
+      right: [{id: "r1", label: "R1"}, {id: "r2", label: "R2"}],
+      showRight: true,
+    }),
+  };
+
+  const template = [
+    {
+      type: "element", tag: "ul", node_id: null, attrs: [{type: "static", name: "id", value: "left"}],
+      children: [
+        {
+          type: "element", tag: "li", node_id: "left-row",
+          for: {var: "item", source: {type: "path", root: "state", fields: ["left"]}},
+          key: {type: "path", root: "item", fields: ["id"]},
+          attrs: [{type: "native_dynamic", name: "id", value: {type: "path", root: "item", fields: ["id"]}}],
+          children: [{type: "binding", expr: {type: "path", root: "item", fields: ["label"]}}],
+        },
+      ],
+    },
+    {
+      type: "element", tag: "ul", node_id: "right-wrap",
+      if: {type: "path", root: "state", fields: ["showRight"]},
+      attrs: [{type: "static", name: "id", value: "right"}],
+      children: [
+        {
+          type: "element", tag: "li", node_id: "right-row",
+          for: {var: "item", source: {type: "path", root: "state", fields: ["right"]}},
+          key: {type: "path", root: "item", fields: ["id"]},
+          attrs: [{type: "native_dynamic", name: "id", value: {type: "path", root: "item", fields: ["id"]}}],
+          children: [{type: "binding", expr: {type: "path", root: "item", fields: ["label"]}}],
+        },
+      ],
+    },
+  ];
+
+  await withDocument(doc, () => {
+    const hook = {...createClientHook({"App.MultiList": {actions: {}, template}}), el: root};
+    hook.mounted();
+
+    const [leftUl, rightUl] = root.children;
+    const [l1, l2] = leftUl.children;
+    const [r1, r2] = rightUl.children;
+
+    let rootScans = 0;
+    const origQuerySelectorAll = root.querySelectorAll.bind(root);
+    root.querySelectorAll = (...args) => {
+      rootScans += 1;
+      return origQuerySelectorAll(...args);
+    };
+
+    // Reorder left and append a row; right is unchanged. Both lists reuse existing DOM nodes with 0 root scans.
+    const nextState = {
+      left: [{id: "l2", label: "L2"}, {id: "l1", label: "L1"}, {id: "l3", label: "L3"}],
+      right: [{id: "r1", label: "R1"}, {id: "r2", label: "R2"}],
+      showRight: true,
+    };
+    hook.render(nextState, hook.state);
+    hook.state = nextState;
+
+    assert.equal(rootScans, 0);
+    assert.equal(leftUl.children.length, 3);
+    assert.equal(leftUl.children[0], l2);
+    assert.equal(leftUl.children[1], l1);
+    assert.equal(leftUl.children[2].id, "l3");
+    assert.equal(rightUl.children[0], r1);
+    assert.equal(rightUl.children[1], r2);
+
+    // Toggling :if wrapping :for off and back on renders cleanly without root scans.
+    const hiddenState = {...nextState, showRight: false};
+    hook.render(hiddenState, hook.state);
+    hook.state = hiddenState;
+    assert.equal(root.children.length, 1);
+
+    const shownState = {...nextState, showRight: true};
+    hook.render(shownState, hook.state);
+    hook.state = shownState;
+    assert.equal(rootScans, 0);
+    assert.equal(root.children.length, 2);
+    assert.equal(root.children[1].children.length, 2);
+    assert.equal(root.children[1].children[0].id, "r1");
+    assert.equal(root.children[1].children[1].id, "r2");
+    hook.destroyed();
+  });
+});
+
+test("utf8Length counts 1-, 2-, 3- and 4-byte UTF-8 sequences and rejects all unpaired surrogates", () => {
+  const view = {"App.Score": {actions: {}, template: "<output></output>"}};
+  const mount = (state) => {
+    const el = element(state);
+    el.hasChildNodes = () => true;
+    return {...createClientHook(view), el}.mounted();
+  };
+
+  // Key "s" is 1 byte; remaining state byte budget is 1,048,575 bytes.
+  // 1-byte ('a'), 2-byte ('é' U+00E9), 3-byte ('€' U+20AC), 4-byte ('😀' U+1F600):
+  // 1048575 = 1 + 2 + 3 + 4 * 262142 + 1 = 1048575
+  const exact = "aé€" + "😀".repeat(262_142) + "z";
+  assert.equal(Buffer.byteLength(exact, "utf8"), 1_048_575);
+  assert.doesNotThrow(() => mount({s: exact}));
+  assert.throws(() => mount({s: exact + "x"}), /LiveLift state size limit exceeded at state\.s/);
+
+  // 3-byte boundary (U+0800..U+D7FF, U+E000..U+FFFF)
+  const threeByte = "\u0800\uD7FF\uE000\uFFFF".repeat(87_381) + "abc"; // 4*3*87381 + 3 = 1,048,575
+  assert.equal(Buffer.byteLength(threeByte, "utf8"), 1_048_575);
+  assert.doesNotThrow(() => mount({s: threeByte}));
+  assert.throws(() => mount({s: threeByte + "x"}), /LiveLift state size limit exceeded at state\.s/);
+
+  // All unpaired surrogate shapes must be rejected
+  for (const bad of ["\uD800", "\uDBFF", "\uDC00", "\uDFFF", "\uD800a", "a\uDC00", "\uD800\uD800", "\uDC00\uD800", "😀\uD800"]) {
+    assert.throws(() => mount({s: bad}), /Invalid LiveLift Unicode/);
+  }
+});
+
+test("validateState formats nested array and map paths lazily on error", () => {
+  const view = {"App.Score": {actions: {}, template: "<output></output>"}};
+  const mount = (state) => {
+    const el = element(state);
+    el.hasChildNodes = () => true;
+    return {...createClientHook(view), el}.mounted();
+  };
+
+  assert.throws(() => mount({items: [{ok: 1}, {bad: 1.5}]}), /Unsupported LiveLift state value at state\.items\[1\]\.bad/);
+  assert.throws(() => mount({items: [{num: {$live_lift_float: "NaN"}}]}), /Invalid LiveLift float at state\.items\[0\]\.num/);
+  assert.throws(() => mount({items: [JSON.parse('{"__proto__":1}')]}), /Unsafe LiveLift state key at state\.items\[0\]: __proto__/);
+});

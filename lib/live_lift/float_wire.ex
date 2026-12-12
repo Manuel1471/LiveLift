@@ -3,6 +3,9 @@ defmodule LiveLift.FloatWire do
 
   @tag "$live_lift_float"
 
+  @doc false
+  def tag, do: @tag
+
   @spec encode(term()) :: term()
   def encode(value) when is_float(value), do: %{@tag => Float.to_string(value)}
   def encode(value) when is_list(value), do: Enum.map(value, &encode/1)

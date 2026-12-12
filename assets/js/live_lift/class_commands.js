@@ -6,7 +6,7 @@ function __liveLiftPrepareClasses(root, bindings) {
 
   function update(target, adds, removes, reachedWindow) {
     requestAnimationFrame(() => {
-      if (!reachedWindow() || !root.contains(target)) return;
+      if (controller.signal.aborted || !reachedWindow() || !root.contains(target)) return;
       const prior = effects.get(target) ?? empty;
       const nextAdds = prior.adds.filter((name) => !removes.includes(name))
         .concat(adds.filter((name) => !prior.adds.includes(name) && !target.classList.contains(name)));
@@ -30,7 +30,7 @@ function __liveLiftPrepareClasses(root, bindings) {
     if (operation === "remove_class") update(target, [], names, reachedWindow);
     if (operation === "toggle_class") {
       requestAnimationFrame(() => {
-        if (!reachedWindow() || !root.contains(target)) return;
+        if (controller.signal.aborted || !reachedWindow() || !root.contains(target)) return;
         const prior = effects.get(target) ?? empty;
         update(
           target,
@@ -45,6 +45,10 @@ function __liveLiftPrepareClasses(root, bindings) {
   __liveLiftClassListeners.get(root)?.abort();
   const controller = new AbortController();
   __liveLiftClassListeners.set(root, controller);
+  root.__liveLiftCleanup?.(() => {
+    controller.abort();
+    if (__liveLiftClassListeners.get(root) === controller) __liveLiftClassListeners.delete(root);
+  });
 
   root.addEventListener("click", (event) => {
     const element = event.target.nodeType === 1 ? event.target : event.target.parentElement;

@@ -1,5 +1,11 @@
+import {execFileSync} from "node:child_process";
+import {readFileSync} from "node:fs";
+import {fileURLToPath} from "node:url";
 import {test, expect} from "@playwright/test";
 import {gotoLiveLift} from "./support.mjs";
+
+const repo = fileURLToPath(new URL("../../", import.meta.url));
+const hookSource = readFileSync(new URL("../../assets/js/live_lift/client_hook.js", import.meta.url), "utf8");
 
 const viewChunk = /\/assets\/js\/chunks\/LiveLiftDemo[^/]+\.js$/;
 const counterChunk = /\/assets\/js\/chunks\/LiveLiftDemoWeb\.NativeCounterComponent-[^/]+\.js$/;
@@ -50,6 +56,103 @@ test("a click during loading reaches LiveView and initializes the latest snapsho
   } finally {
     release();
   }
+});
+
+test("lazy hydration reorders the latest state without replacing SSR rows or focus", async ({page}) => {
+  const probe = `
+    alias LiveLift.Template
+    defmodule LazyReorderSSR do
+      use Phoenix.Component
+      def render(assigns) do
+        ~H"""
+        <ul>
+          <li :for={item <- @items} :key={item.id} id={item.id}><button>{item.label}</button></li>
+        </ul>
+        """
+      end
+    end
+    source = ~S(<ul><li :for={item <- @items} :key={item.id} id={item.id}><button>{item.label}</button></li></ul>)
+    tree = Template.compile_liveview(source, "lazy_reorder.ex", [])
+    state = %{items: [%{id: "a", label: "A"}, %{id: "b", label: "B"}]}
+    html = state |> LazyReorderSSR.render() |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
+    IO.puts(Jason.encode!(%{tree: tree, state: state, html: html}))
+  `;
+  const fixture = JSON.parse(execFileSync("mix", ["run", "--no-start", "--no-compile", "-e", probe], {
+    cwd: repo,
+    encoding: "utf8",
+  }).trim());
+
+  const actual = await page.evaluate(async ({source, tree, state, html}) => {
+    const url = URL.createObjectURL(new Blob([source], {type: "text/javascript"}));
+    try {
+      const {createClientHook} = await import(url);
+      const root = document.createElement("main");
+      root.dataset.liveLiftModule = "LazyReorder";
+      root.dataset.liveLiftMode = "component";
+      root.dataset.liveLiftState = JSON.stringify(state);
+      root.setAttribute("phx-update", "ignore");
+      root.innerHTML = html;
+      document.body.append(root);
+
+      const rowA = root.querySelector("#a");
+      const rowB = root.querySelector("#b");
+      const buttonB = rowB.querySelector("button");
+      buttonB.focus();
+      const initial = [...root.querySelectorAll("li")].map((row) => row.id);
+      const focusBefore = document.activeElement === buttonB;
+
+      let release;
+      const delayedImport = new Promise((resolve) => { release = resolve; });
+      const hook = {
+        ...createClientHook({LazyReorder: () => delayedImport}),
+        el: root,
+      };
+      const mounting = hook.mounted();
+      await Promise.resolve();
+
+      const nextState = {items: [...state.items].reverse()};
+      root.dataset.liveLiftState = JSON.stringify(nextState);
+      hook.updated();
+      const loading = [...root.querySelectorAll("li")].map((row) => row.id);
+      const loadingPreservedDom = root.querySelector("#a") === rowA && root.querySelector("#b") === rowB;
+      const focusDuringLoad = document.activeElement === buttonB;
+
+      release({views: {LazyReorder: {template: tree, actions: {}}}});
+      await mounting;
+
+      const rows = [...root.querySelectorAll("li")];
+      const result = {
+        initial,
+        loading,
+        loadingPreservedDom,
+        focusBefore,
+        focusDuringLoad,
+        finalOrder: rows.map((row) => row.id),
+        identityPreserved: root.querySelector("#a") === rowA && root.querySelector("#b") === rowB,
+        focusAfterLoad: document.activeElement === buttonB,
+        stateOrder: hook.state.items.map(({id}) => id),
+        labels: rows.map((row) => row.textContent),
+      };
+      hook.destroyed();
+      root.remove();
+      return result;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }, {source: hookSource, tree: fixture.tree, state: fixture.state, html: fixture.html});
+
+  expect(actual).toEqual({
+    initial: ["a", "b"],
+    loading: ["a", "b"],
+    loadingPreservedDom: true,
+    focusBefore: true,
+    focusDuringLoad: true,
+    finalOrder: ["b", "a"],
+    identityPreserved: true,
+    focusAfterLoad: true,
+    stateOrder: ["b", "a"],
+    labels: ["B", "A"],
+  });
 });
 
 test("an unavailable view signals the error and leaves native events connected", async ({page}) => {

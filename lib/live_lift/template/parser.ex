@@ -7,7 +7,7 @@ defmodule LiveLift.Template.Parser do
   alias LiveLift.Diagnostic
   alias LiveLift.Template.FallbackParser
 
-  @document_prefixes ["<!doctype", "<!DOCTYPE"]
+  @document_declaration ~r/<!doctype/i
 
   @spec parse!(String.t(), String.t(), pos_integer()) :: list()
   def parse!(source, file, line \\ 1) do
@@ -42,12 +42,16 @@ defmodule LiveLift.Template.Parser do
     end
   rescue
     error in Phoenix.LiveView.TagEngine.Tokenizer.ParseError ->
-      Diagnostic.error!(
-        "E065",
-        file,
-        "#{error.line || line}:#{error.column || 1}",
-        error.description
-      )
+      if Regex.match?(@document_declaration, error.description) do
+        return_fallback(source, file, line)
+      else
+        Diagnostic.error!(
+          "E065",
+          file,
+          "#{error.line || line}:#{error.column || 1}",
+          error.description
+        )
+      end
 
     error in MatchError ->
       case error.term do
@@ -93,8 +97,8 @@ defmodule LiveLift.Template.Parser do
 
   defp document_declaration?(text) do
     # Phoenix includes doctypes in text tokens without the original location.
-    String.contains?(text, @document_prefixes) and
-      text |> String.replace(~r/<!--.*?-->/s, " ") |> String.contains?(@document_prefixes)
+    Regex.match?(@document_declaration, text) and
+      Regex.match?(@document_declaration, String.replace(text, ~r/<!--.*?-->/s, " "))
   end
 
   defp compatible_attr?({name, nil, meta}, type),

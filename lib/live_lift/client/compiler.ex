@@ -10,444 +10,617 @@ defmodule LiveLift.Client.Compiler do
   @max_safe_integer 9_007_199_254_740_991
   @identifier ~r/^[a-zA-Z_$][a-zA-Z0-9_$]*\z/
   @reserved ~w(__proto__ prototype constructor)
+  @js_reserved_words ~w(
+    arguments await break case catch class const continue debugger default delete
+    do else enum eval export extends false finally for function if implements
+    import in instanceof interface let new null package private protected public
+    return static super switch this throw true try typeof var void while with yield
+  )
 
-  @helpers ~S"""
-  function __liveLiftInt(value) {
-    if (!Number.isSafeInteger(value)) throw new Error("LiveLift expected a safe integer");
-    return value === 0 ? 0 : value;
-  }
-  function __liveLiftFloatText(value) {
-    if (!Number.isFinite(value)) throw new Error("LiveLift expected a finite float");
-    if (Object.is(value, -0)) return "-0.0";
-    const [mantissa, exponent] = value.toExponential().split("e");
-    const decimal = (digits) => digits.includes(".") ? digits : digits + ".0";
-    const scientific = `${decimal(mantissa)}e${Number(exponent)}`;
-    // Elixir uses scientific notation beyond the safe integer range and for very small values.
-    if (Math.abs(value) >= 2 ** 53 || exponent <= -5) return scientific;
-    const fixed = decimal(String(value));
-    return scientific.length < fixed.length ? scientific : fixed;
-  }
-  function __liveLiftFloat(value) {
-    return {$live_lift_float: __liveLiftFloatText(value)};
-  }
-  function __liveLiftIsFloat(value) {
-    return value !== null && typeof value === "object" && !Array.isArray(value) &&
-      Object.keys(value).length === 1 && Object.hasOwn(value, "$live_lift_float");
-  }
-  function __liveLiftNumber(value) {
-    if (__liveLiftIsFloat(value)) return Number(value.$live_lift_float);
-    return __liveLiftInt(value);
-  }
-  function __liveLiftArithmetic(left, right, operation) {
-    const float = __liveLiftIsFloat(left) || __liveLiftIsFloat(right);
-    left = __liveLiftNumber(left);
-    right = __liveLiftNumber(right);
-    const result = operation === "+" ? left + right : operation === "-" ? left - right : left * right;
-    return float ? __liveLiftFloat(result) : __liveLiftInt(result);
-  }
-  function __liveLiftUnary(value, operation) {
-    const float = __liveLiftIsFloat(value);
-    const result = operation === "-" ? -__liveLiftNumber(value) : +__liveLiftNumber(value);
-    return float ? __liveLiftFloat(result) : __liveLiftInt(result);
-  }
-  function __liveLiftGet(value, key) {
-    if (value === null || typeof value !== "object" || __liveLiftIsFloat(value) || !Object.hasOwn(value, key)) {
-      throw new Error(`Missing LiveLift field: ${key}`);
-    }
-    return value[key];
-  }
-  function __liveLiftEqual(left, right, exact = false) {
-    if (__liveLiftIsFloat(left) || __liveLiftIsFloat(right)) {
-      if (exact) return __liveLiftIsFloat(left) && __liveLiftIsFloat(right) &&
-        left.$live_lift_float === right.$live_lift_float;
-      if (!(typeof left === "number" || __liveLiftIsFloat(left)) ||
-          !(typeof right === "number" || __liveLiftIsFloat(right))) return false;
-      return __liveLiftNumber(left) === __liveLiftNumber(right);
-    }
-    if (left === right) return true;
-    if (left === null || right === null || typeof left !== typeof right) return false;
-    if (typeof left !== "object" || Array.isArray(left) !== Array.isArray(right)) return false;
-    if (Array.isArray(left)) {
-      return left.length === right.length && left.every((item, index) => __liveLiftEqual(item, right[index], exact));
-    }
-    const keys = Object.keys(left);
-    return keys.length === Object.keys(right).length &&
-      keys.every((key) => Object.hasOwn(right, key) && __liveLiftEqual(left[key], right[key], exact));
-  }
-  function __liveLiftTruthy(value) { return value !== false && value !== null; }
-  function __liveLiftCondFailure() { throw new Error("LiveLift cond has no true clause"); }
-  function __liveLiftCaseFailure() { throw new Error("LiveLift case has no matching clause"); }
-  function __liveLiftHelperFailure(name) { throw new Error(`LiveLift helper has no matching clause: ${name}`); }
-  function __liveLiftMatch(value, pattern, bindings) {
-    if (pattern.type === "wildcard") return true;
-    if (pattern.type === "variable") {
-      bindings[pattern.name] = value;
-      return true;
-    }
-    if (pattern.type === "alias") {
-      return __liveLiftMatch(value, pattern.left, bindings) &&
-        __liveLiftMatch(value, pattern.right, bindings);
-    }
-    if (pattern.type === "literal") {
-      const literal = pattern.value;
-      if (__liveLiftIsFloat(value) || __liveLiftIsFloat(literal)) {
-        return __liveLiftIsFloat(value) && __liveLiftIsFloat(literal) &&
-          value.$live_lift_float === literal.$live_lift_float;
-      }
-      return value === literal;
-    }
-    if (pattern.type === "list") {
-      return Array.isArray(value) && value.length === pattern.items.length &&
-        pattern.items.every((item, index) => __liveLiftMatch(value[index], item, bindings));
-    }
-    if (pattern.type === "cons") {
-      return Array.isArray(value) && value.length > 0 &&
-        __liveLiftMatch(value[0], pattern.head, bindings) &&
-        __liveLiftMatch(value.slice(1), pattern.tail, bindings);
-    }
-    if (pattern.type === "map") {
-      return value !== null && typeof value === "object" && !Array.isArray(value) &&
-        !__liveLiftIsFloat(value) && pattern.entries.every(([key, item]) =>
-          Object.hasOwn(value, key) && __liveLiftMatch(value[key], item, bindings));
-    }
-    throw new Error(`Unknown LiveLift case pattern: ${pattern.type}`);
-  }
-  function __liveLiftList(value) {
-    if (!Array.isArray(value)) throw new Error("LiveLift expected a list");
-    return value;
-  }
-  function __liveLiftListDelete(list, value) {
-    list = __liveLiftList(list);
-    const index = list.findIndex((item) => __liveLiftEqual(item, value, true));
-    if (index < 0) return list;
-    return list.slice(0, index).concat(list.slice(index + 1));
-  }
-  function __liveLiftListEdit(list, index, operation, value) {
-    list = __liveLiftList(list);
-    index = __liveLiftInt(index);
-    if (operation === "insert_at") {
-      if (list.length >= 10000) throw new Error("LiveLift list length limit exceeded");
-      if (index < 0) index = Math.max(0, list.length + index + 1);
-      return list.slice(0, index).concat([value], list.slice(index));
-    }
-    if (index < 0) index += list.length;
-    if (index < 0 || index >= list.length) return list;
-    if (operation === "delete_at") return list.slice(0, index).concat(list.slice(index + 1));
-    return list.slice(0, index).concat([value], list.slice(index + 1));
-  }
-  function __liveLiftMap(value) {
-    if (!value || typeof value !== "object" || Array.isArray(value) || __liveLiftIsFloat(value)) {
-      throw new Error("LiveLift expected a map");
-    }
-    return value;
-  }
-  function __liveLiftMapPut(map, key, value) {
-    map = __liveLiftMap(map);
-    return {...map, [key]: value};
-  }
-  function __liveLiftMapUpdate(map, updates) {
-    map = __liveLiftMap(map);
-    for (const key of Object.keys(updates)) {
-      if (!Object.hasOwn(map, key)) throw new Error(`Missing LiveLift map key: ${key}`);
-    }
-    return {...map, ...updates};
-  }
-  function __liveLiftAssignNew(map, key, fallback) {
-    map = __liveLiftMap(map);
-    return Object.hasOwn(map, key) ? map : {...map, [key]: fallback()};
-  }
-  function __liveLiftMapGet(map, key, fallback) {
-    map = __liveLiftMap(map);
-    return Object.hasOwn(map, key) ? map[key] : fallback;
-  }
-  function __liveLiftMapMerge(left, right) {
-    return {...__liveLiftMap(left), ...__liveLiftMap(right)};
-  }
-  function __liveLiftMapDelete(map, key) {
-    map = __liveLiftMap(map);
-    const result = {...map};
-    delete result[key];
-    return result;
-  }
-  function __liveLiftMapTake(map, keys) {
-    map = __liveLiftMap(map);
-    const result = {};
-    for (const key of keys) {
-      if (Object.hasOwn(map, key)) result[key] = map[key];
-    }
-    return result;
-  }
-  function __liveLiftRem(left, right) {
-    left = __liveLiftInt(left);
-    right = __liveLiftInt(right);
-    if (right === 0) throw new Error("LiveLift division by zero");
-    return __liveLiftInt(left % right);
-  }
-  function __liveLiftString(value) {
-    if (typeof value !== "string") throw new Error("LiveLift expected a string");
-    return value;
-  }
-  function __liveLiftContains(value, patterns) {
-    const text = __liveLiftString(value);
-    if (typeof patterns === "string") return text.includes(patterns);
-    if (!Array.isArray(patterns)) throw new Error("LiveLift expected a string or list of strings");
-    return patterns.some((pattern) => text.includes(__liveLiftString(pattern)));
-  }
-  function __liveLiftTrim(value) {
-    // Elixir trims U+0085 but leaves U+FEFF; JavaScript trim() does the reverse.
-    return __liveLiftString(value).replace(/^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+|[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+$/g, "");
-  }
-  function __liveLiftDowncase(value) {
-    return Array.from(__liveLiftString(value), (character) => character.toLowerCase()).join("");
-  }
-  function __liveLiftSplitFromMatches(text, matches, trim, parts) {
-    if (parts === 1) return trim && text === "" ? [] : [text];
-    const result = [];
-    const append = (piece) => {
-      if (trim && piece === "") return false;
-      if (result.length >= 10000) throw new Error("LiveLift list length limit exceeded");
-      result.push(piece);
-      return true;
-    };
-    let cursor = 0;
-    for (const [position, length] of matches) {
-      if (append(text.slice(cursor, position)) && parts !== null && result.length === parts - 1) {
-        append(text.slice(position + length));
-        return result;
-      }
-      cursor = position + length;
-    }
-    append(text.slice(cursor));
-    return result;
-  }
-  function* __liveLiftSplitPositions(text, pattern) {
-    if (pattern === "") {
-      if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") {
-        throw new Error("LiveLift requires Intl.Segmenter for String.split with an empty pattern");
-      }
-      __liveLiftGraphemes ??= new Intl.Segmenter(undefined, {granularity: "grapheme"});
-      yield [0, 0];
-      for (const part of __liveLiftGraphemes.segment(text)) yield [part.index + part.segment.length, 0];
-      return;
-    }
-    const patterns = typeof pattern === "string" ? [pattern] : pattern;
-    if (!Array.isArray(patterns) || patterns.some((item) => typeof item !== "string" || item === "")) {
-      throw new Error("LiveLift String.split expects a string or list of nonempty strings");
-    }
-    let cursor = 0;
-    while (cursor < text.length) {
-      let position = -1;
-      let length = 0;
-      for (const item of patterns) {
-        const found = text.indexOf(item, cursor);
-        if (found >= 0 && (position < 0 || found < position || (found === position && item.length > length))) {
-          position = found;
-          length = item.length;
-        }
-      }
-      if (position < 0) return;
-      yield [position, length];
-      cursor = position + length;
-    }
-  }
-  function __liveLiftSplit(text, pattern, trim, parts) {
-    text = __liveLiftString(text);
-    if (typeof pattern !== "string" &&
-        (!Array.isArray(pattern) || pattern.some((item) => typeof item !== "string" || item === ""))) {
-      throw new Error("LiveLift String.split expects a string or list of nonempty strings");
-    }
-    return __liveLiftSplitFromMatches(text, __liveLiftSplitPositions(text, pattern), trim, parts);
-  }
-  function __liveLiftSplitWhitespace(text) {
-    text = __liveLiftString(text);
-    const whitespace = /[\u0009-\u000d\u0020\u0085\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+/g;
-    const matches = (function* () {
-      for (const match of text.matchAll(whitespace)) yield [match.index, match[0].length];
-    })();
-    return __liveLiftSplitFromMatches(text, matches, true, null);
-  }
-  function __liveLiftReplace(text, pattern, replacement, global) {
-    text = __liveLiftString(text);
-    if (typeof pattern !== "string" &&
-        (!Array.isArray(pattern) || pattern.some((item) => typeof item !== "string" || item === ""))) {
-      throw new Error("LiveLift String.replace expects a string or list of nonempty strings");
-    }
-    if (typeof replacement !== "string" && typeof replacement !== "function") {
-      throw new Error("LiveLift String.replace expects a string or one-argument callback");
-    }
-    let output = "";
-    let cursor = 0;
-    for (const [position, length] of __liveLiftSplitPositions(text, pattern)) {
-      const matched = text.slice(position, position + length);
-      const substituted = typeof replacement === "function" ? __liveLiftReplacementIodata(replacement(matched)) : replacement;
-      output += text.slice(cursor, position) + substituted;
-      if (output.length > 1048576) throw new Error("LiveLift state size limit exceeded");
-      cursor = position + length;
-      if (!global) break;
-    }
-    output += text.slice(cursor);
-    if (output.length > 1048576) throw new Error("LiveLift state size limit exceeded");
-    return output;
-  }
-  function __liveLiftReplacementIodata(value) {
-    const bytes = [];
-    const encoder = new TextEncoder();
-    const append = (part) => {
-      if (typeof part === "string") {
-        for (const byte of encoder.encode(part)) bytes.push(byte);
-      } else if (Number.isInteger(part) && part >= 0 && part <= 255) {
-        bytes.push(part);
-      } else if (Array.isArray(part)) {
-        for (const item of part) append(item);
-      } else {
-        throw new Error("LiveLift String.replace callback expects valid iodata");
-      }
-      if (bytes.length > 1048576) throw new Error("LiveLift state size limit exceeded");
-    };
-    append(value);
-    try { return new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(new Uint8Array(bytes)); }
-    catch { throw new Error("LiveLift String.replace callback returned invalid UTF-8"); }
-  }
-  let __liveLiftGraphemes;
-  function __liveLiftStringLength(value) {
-    if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") throw new Error("LiveLift requires Intl.Segmenter for String.length/1");
-    __liveLiftGraphemes ??= new Intl.Segmenter(undefined, {granularity: "grapheme"});
-    let count = 0;
-    for (const _segment of __liveLiftGraphemes.segment(__liveLiftString(value))) count += 1;
-    return count;
-  }
-  function __liveLiftAnd(left, right) { return __liveLiftTruthy(left) ? right() : left; }
-  function __liveLiftOr(left, right) { return __liveLiftTruthy(left) ? left : right(); }
-  function __liveLiftMember(list, value) {
-    return __liveLiftList(list).some((item) => __liveLiftEqual(item, value));
-  }
-  function __liveLiftFind(list, fallback, predicate) {
-    for (const item of __liveLiftList(list)) {
-      if (__liveLiftTruthy(predicate(item))) return item;
-    }
-    return fallback;
-  }
-  function __liveLiftReduce(list, initial, callback, seeded) {
-    list = __liveLiftList(list);
-    if (!seeded && list.length === 0) throw new Error("LiveLift Enum.reduce/2 requires a nonempty list");
-    let accumulator = seeded ? initial : list[0];
-    for (let index = seeded ? 0 : 1; index < list.length; index += 1) {
-      accumulator = callback(list[index], accumulator);
-    }
-    return accumulator;
-  }
-  function __liveLiftStringCompare(left, right) {
-    const a = Array.from(left, (character) => character.codePointAt(0));
-    const b = Array.from(right, (character) => character.codePointAt(0));
-    for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
-      if (a[index] !== b[index]) return a[index] < b[index] ? -1 : 1;
-    }
-    return Math.sign(a.length - b.length);
-  }
-  function __liveLiftTermRank(value) {
-    if (typeof value === "number" || __liveLiftIsFloat(value)) return 0;
-    if (value === null || typeof value === "boolean") return 1;
-    if (value !== null && typeof value === "object" && !Array.isArray(value)) return 2;
-    if (Array.isArray(value)) return 3;
-    if (typeof value === "string") return 4;
-    throw new Error("LiveLift expected a sortable state value");
-  }
-  function __liveLiftTermCompare(left, right) {
-    const leftRank = __liveLiftTermRank(left);
-    const rightRank = __liveLiftTermRank(right);
-    if (leftRank !== rightRank) return Math.sign(leftRank - rightRank);
-    if (leftRank === 0) return Math.sign(__liveLiftNumber(left) - __liveLiftNumber(right));
-    if (leftRank === 1) {
-      const name = (value) => value === null ? "nil" : String(value);
-      return __liveLiftStringCompare(name(left), name(right));
-    }
-    if (leftRank === 4) return __liveLiftStringCompare(left, right);
-    if (leftRank === 3) {
-      for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
-        const order = __liveLiftTermCompare(left[index], right[index]);
-        if (order !== 0) return order;
-      }
-      return Math.sign(left.length - right.length);
-    }
-    const leftKeys = Object.keys(left).sort(__liveLiftStringCompare);
-    const rightKeys = Object.keys(right).sort(__liveLiftStringCompare);
-    if (leftKeys.length !== rightKeys.length) return Math.sign(leftKeys.length - rightKeys.length);
-    for (let index = 0; index < leftKeys.length; index += 1) {
-      const order = __liveLiftStringCompare(leftKeys[index], rightKeys[index]);
-      if (order !== 0) return order;
-    }
-    for (const key of leftKeys) {
-      const order = __liveLiftTermCompare(left[key], right[key]);
-      if (order !== 0) return order;
-    }
-    return 0;
-  }
-  function __liveLiftSortBy(list, mapper) {
-    const projected = __liveLiftList(list).map((item, index) => ({item, index, key: mapper(item)}));
-    projected.sort((left, right) => __liveLiftTermCompare(left.key, right.key) || left.index - right.index);
-    return projected.map(({item}) => item);
-  }
-  function __liveLiftCount(list, predicate) {
-    let count = 0;
-    for (const item of __liveLiftList(list)) {
-      if (__liveLiftTruthy(predicate(item))) count += 1;
-    }
-    return count;
-  }
-  function __liveLiftChardata(value) {
-    if (typeof value === "string") return value;
-    if (typeof value === "number") {
-      if (!Number.isSafeInteger(value) || value < 0 || value > 0x10ffff ||
-          (value >= 0xd800 && value <= 0xdfff)) throw new Error("LiveLift expected a Unicode code point");
-      return String.fromCodePoint(value);
-    }
-    if (Array.isArray(value)) return value.map(__liveLiftChardata).join("");
-    throw new Error("LiveLift expected chardata");
-  }
-  function __liveLiftJoinValue(value) {
-    if (value === null) return "";
-    if (typeof value === "string") return value;
-    if (typeof value === "boolean") return String(value);
-    if (__liveLiftIsFloat(value)) return value.$live_lift_float;
-    if (typeof value === "number") return String(__liveLiftInt(value));
-    if (Array.isArray(value)) return __liveLiftChardata(value);
-    throw new Error("LiveLift Enum.join expects String.Chars values");
-  }
-  function __liveLiftJoin(list, separator) {
-    list = __liveLiftList(list);
-    separator = __liveLiftString(separator);
-    return list.map(__liveLiftJoinValue).join(separator);
-  }
-  function __liveLiftFlatMap(list, callback) {
-    const result = [];
-    for (const item of __liveLiftList(list)) {
-      const part = __liveLiftList(callback(item));
-      if (result.length + part.length > 10000) throw new Error("LiveLift list length limit exceeded");
-      for (const value of part) result.push(value);
-    }
-    return result;
-  }
-  function __liveLiftWithIndex(list, callback) {
-    return __liveLiftList(list).map((item, index) => callback(item, index));
-  }
-  function __liveLiftTake(list, count) {
-    list = __liveLiftList(list);
-    count = __liveLiftInt(count);
-    return count < 0 ? list.slice(Math.max(list.length + count, 0)) : list.slice(0, count);
-  }
-  function __liveLiftDrop(list, count) {
-    list = __liveLiftList(list);
-    count = __liveLiftInt(count);
-    return count < 0 ? list.slice(0, Math.max(list.length + count, 0)) : list.slice(count);
-  }
-  function __liveLiftUniq(list) {
-    const output = [];
-    for (const item of __liveLiftList(list)) {
-      if (!output.some((existing) => __liveLiftEqual(existing, item))) output.push(item);
-    }
-    return output;
-  }
-  """
+  @helper_definitions [
+    {"__liveLiftInt",
+     ~S"""
+     function __liveLiftInt(value) {
+       if (!Number.isSafeInteger(value)) throw new Error("LiveLift expected a safe integer");
+       return value === 0 ? 0 : value;
+     }
+     """},
+    {"__liveLiftFloatText",
+     ~S"""
+     function __liveLiftFloatText(value) {
+       if (!Number.isFinite(value)) throw new Error("LiveLift expected a finite float");
+       if (Object.is(value, -0)) return "-0.0";
+       const [mantissa, exponent] = value.toExponential().split("e");
+       const decimal = (digits) => digits.includes(".") ? digits : digits + ".0";
+       const scientific = `${decimal(mantissa)}e${Number(exponent)}`;
+       // Elixir uses scientific notation beyond the safe integer range and for very small values.
+       if (Math.abs(value) >= 2 ** 53 || exponent <= -5) return scientific;
+       const fixed = decimal(String(value));
+       return scientific.length < fixed.length ? scientific : fixed;
+     }
+     """},
+    {"__liveLiftFloat",
+     ~S"""
+     function __liveLiftFloat(value) {
+       return {$live_lift_float: __liveLiftFloatText(value)};
+     }
+     """},
+    {"__liveLiftIsFloat",
+     ~S"""
+     function __liveLiftIsFloat(value) {
+       return value !== null && typeof value === "object" && !Array.isArray(value) &&
+         Object.keys(value).length === 1 && Object.hasOwn(value, "$live_lift_float");
+     }
+     """},
+    {"__liveLiftNumber",
+     ~S"""
+     function __liveLiftNumber(value) {
+       if (__liveLiftIsFloat(value)) return Number(value.$live_lift_float);
+       return __liveLiftInt(value);
+     }
+     """},
+    {"__liveLiftArithmetic",
+     ~S"""
+     function __liveLiftArithmetic(left, right, operation) {
+       const float = __liveLiftIsFloat(left) || __liveLiftIsFloat(right);
+       left = __liveLiftNumber(left);
+       right = __liveLiftNumber(right);
+       const result = operation === "+" ? left + right : operation === "-" ? left - right : left * right;
+       return float ? __liveLiftFloat(result) : __liveLiftInt(result);
+     }
+     """},
+    {"__liveLiftUnary",
+     ~S"""
+     function __liveLiftUnary(value, operation) {
+       const float = __liveLiftIsFloat(value);
+       const result = operation === "-" ? -__liveLiftNumber(value) : +__liveLiftNumber(value);
+       return float ? __liveLiftFloat(result) : __liveLiftInt(result);
+     }
+     """},
+    {"__liveLiftGet",
+     ~S"""
+     function __liveLiftGet(value, key) {
+       if (value === null || typeof value !== "object" || __liveLiftIsFloat(value) || !Object.hasOwn(value, key)) {
+         throw new Error(`Missing LiveLift field: ${key}`);
+       }
+       return value[key];
+     }
+     """},
+    {"__liveLiftEqual",
+     ~S"""
+     function __liveLiftEqual(left, right, exact = false) {
+       if (__liveLiftIsFloat(left) || __liveLiftIsFloat(right)) {
+         if (exact) return __liveLiftIsFloat(left) && __liveLiftIsFloat(right) &&
+           left.$live_lift_float === right.$live_lift_float;
+         if (!(typeof left === "number" || __liveLiftIsFloat(left)) ||
+             !(typeof right === "number" || __liveLiftIsFloat(right))) return false;
+         return __liveLiftNumber(left) === __liveLiftNumber(right);
+       }
+       if (left === right) return true;
+       if (left === null || right === null || typeof left !== typeof right) return false;
+       if (typeof left !== "object" || Array.isArray(left) !== Array.isArray(right)) return false;
+       if (Array.isArray(left)) {
+         return left.length === right.length && left.every((item, index) => __liveLiftEqual(item, right[index], exact));
+       }
+       const keys = Object.keys(left);
+       return keys.length === Object.keys(right).length &&
+         keys.every((key) => Object.hasOwn(right, key) && __liveLiftEqual(left[key], right[key], exact));
+     }
+     """},
+    {"__liveLiftTruthy",
+     "function __liveLiftTruthy(value) { return value !== false && value !== null; }\n"},
+    {"__liveLiftCondFailure",
+     ~S|function __liveLiftCondFailure() { throw new Error("LiveLift cond has no true clause"); }| <>
+       "\n"},
+    {"__liveLiftCaseFailure",
+     ~S|function __liveLiftCaseFailure() { throw new Error("LiveLift case has no matching clause"); }| <>
+       "\n"},
+    {"__liveLiftHelperFailure",
+     ~S|function __liveLiftHelperFailure(name) { throw new Error(`LiveLift helper has no matching clause: ${name}`); }| <>
+       "\n"},
+    {"__liveLiftMatch",
+     ~S"""
+     function __liveLiftMatch(value, pattern, bindings) {
+       if (pattern.type === "wildcard") return true;
+       if (pattern.type === "variable") {
+         bindings[pattern.name] = value;
+         return true;
+       }
+       if (pattern.type === "alias") {
+         return __liveLiftMatch(value, pattern.left, bindings) &&
+           __liveLiftMatch(value, pattern.right, bindings);
+       }
+       if (pattern.type === "literal") {
+         const literal = pattern.value;
+         if (__liveLiftIsFloat(value) || __liveLiftIsFloat(literal)) {
+           return __liveLiftIsFloat(value) && __liveLiftIsFloat(literal) &&
+             value.$live_lift_float === literal.$live_lift_float;
+         }
+         return value === literal;
+       }
+       if (pattern.type === "list") {
+         return Array.isArray(value) && value.length === pattern.items.length &&
+           pattern.items.every((item, index) => __liveLiftMatch(value[index], item, bindings));
+       }
+       if (pattern.type === "cons") {
+         return Array.isArray(value) && value.length > 0 &&
+           __liveLiftMatch(value[0], pattern.head, bindings) &&
+           __liveLiftMatch(value.slice(1), pattern.tail, bindings);
+       }
+       if (pattern.type === "map") {
+         return value !== null && typeof value === "object" && !Array.isArray(value) &&
+           !__liveLiftIsFloat(value) && pattern.entries.every(([key, item]) =>
+             Object.hasOwn(value, key) && __liveLiftMatch(value[key], item, bindings));
+       }
+       throw new Error(`Unknown LiveLift case pattern: ${pattern.type}`);
+     }
+     """},
+    {"__liveLiftList",
+     ~S"""
+     function __liveLiftList(value) {
+       if (!Array.isArray(value)) throw new Error("LiveLift expected a list");
+       return value;
+     }
+     """},
+    {"__liveLiftListDelete",
+     ~S"""
+     function __liveLiftListDelete(list, value) {
+       list = __liveLiftList(list);
+       const index = list.findIndex((item) => __liveLiftEqual(item, value, true));
+       if (index < 0) return list;
+       return list.slice(0, index).concat(list.slice(index + 1));
+     }
+     """},
+    {"__liveLiftListEdit",
+     ~S"""
+     function __liveLiftListEdit(list, index, operation, value) {
+       list = __liveLiftList(list);
+       index = __liveLiftInt(index);
+       if (operation === "insert_at") {
+         if (list.length >= 10000) throw new Error("LiveLift list length limit exceeded");
+         if (index < 0) index = Math.max(0, list.length + index + 1);
+         return list.slice(0, index).concat([value], list.slice(index));
+       }
+       if (index < 0) index += list.length;
+       if (index < 0 || index >= list.length) return list;
+       if (operation === "delete_at") return list.slice(0, index).concat(list.slice(index + 1));
+       return list.slice(0, index).concat([value], list.slice(index + 1));
+     }
+     """},
+    {"__liveLiftMap",
+     ~S"""
+     function __liveLiftMap(value) {
+       if (!value || typeof value !== "object" || Array.isArray(value) || __liveLiftIsFloat(value)) {
+         throw new Error("LiveLift expected a map");
+       }
+       return value;
+     }
+     """},
+    {"__liveLiftMapPut",
+     ~S"""
+     function __liveLiftMapPut(map, key, value) {
+       map = __liveLiftMap(map);
+       return {...map, [key]: value};
+     }
+     """},
+    {"__liveLiftMapUpdate",
+     ~S"""
+     function __liveLiftMapUpdate(map, updates) {
+       map = __liveLiftMap(map);
+       for (const key of Object.keys(updates)) {
+         if (!Object.hasOwn(map, key)) throw new Error(`Missing LiveLift map key: ${key}`);
+       }
+       return {...map, ...updates};
+     }
+     """},
+    {"__liveLiftAssignNew",
+     ~S"""
+     function __liveLiftAssignNew(map, key, fallback) {
+       map = __liveLiftMap(map);
+       return Object.hasOwn(map, key) ? map : {...map, [key]: fallback()};
+     }
+     """},
+    {"__liveLiftMapGet",
+     ~S"""
+     function __liveLiftMapGet(map, key, fallback) {
+       map = __liveLiftMap(map);
+       return Object.hasOwn(map, key) ? map[key] : fallback;
+     }
+     """},
+    {"__liveLiftMapMerge",
+     ~S"""
+     function __liveLiftMapMerge(left, right) {
+       return {...__liveLiftMap(left), ...__liveLiftMap(right)};
+     }
+     """},
+    {"__liveLiftMapDelete",
+     ~S"""
+     function __liveLiftMapDelete(map, key) {
+       map = __liveLiftMap(map);
+       const result = {...map};
+       delete result[key];
+       return result;
+     }
+     """},
+    {"__liveLiftMapTake",
+     ~S"""
+     function __liveLiftMapTake(map, keys) {
+       map = __liveLiftMap(map);
+       const result = {};
+       for (const key of keys) {
+         if (Object.hasOwn(map, key)) result[key] = map[key];
+       }
+       return result;
+     }
+     """},
+    {"__liveLiftRem",
+     ~S"""
+     function __liveLiftRem(left, right) {
+       left = __liveLiftInt(left);
+       right = __liveLiftInt(right);
+       if (right === 0) throw new Error("LiveLift division by zero");
+       return __liveLiftInt(left % right);
+     }
+     """},
+    {"__liveLiftString",
+     ~S"""
+     function __liveLiftString(value) {
+       if (typeof value !== "string") throw new Error("LiveLift expected a string");
+       return value;
+     }
+     """},
+    {"__liveLiftContains",
+     ~S"""
+     function __liveLiftContains(value, patterns) {
+       const text = __liveLiftString(value);
+       if (typeof patterns === "string") return text.includes(patterns);
+       if (!Array.isArray(patterns)) throw new Error("LiveLift expected a string or list of strings");
+       return patterns.some((pattern) => text.includes(__liveLiftString(pattern)));
+     }
+     """},
+    {"__liveLiftTrim",
+     ~S"""
+     function __liveLiftTrim(value) {
+       // Elixir trims U+0085 but leaves U+FEFF; JavaScript trim() does the reverse.
+       return __liveLiftString(value).replace(/^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+|[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+$/g, "");
+     }
+     """},
+    {"__liveLiftDowncase",
+     ~S"""
+     function __liveLiftDowncase(value) {
+       return Array.from(__liveLiftString(value), (character) => character.toLowerCase()).join("");
+     }
+     """},
+    {"__liveLiftSplitFromMatches",
+     ~S"""
+     function __liveLiftSplitFromMatches(text, matches, trim, parts) {
+       if (parts === 1) return trim && text === "" ? [] : [text];
+       const result = [];
+       const append = (piece) => {
+         if (trim && piece === "") return false;
+         if (result.length >= 10000) throw new Error("LiveLift list length limit exceeded");
+         result.push(piece);
+         return true;
+       };
+       let cursor = 0;
+       for (const [position, length] of matches) {
+         if (append(text.slice(cursor, position)) && parts !== null && result.length === parts - 1) {
+           append(text.slice(position + length));
+           return result;
+         }
+         cursor = position + length;
+       }
+       append(text.slice(cursor));
+       return result;
+     }
+     """},
+    {"__liveLiftSplitPositions",
+     ~S"""
+     function* __liveLiftSplitPositions(text, pattern) {
+       if (pattern === "") {
+         if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") {
+           throw new Error("LiveLift requires Intl.Segmenter for String.split with an empty pattern");
+         }
+         __liveLiftGraphemes ??= new Intl.Segmenter(undefined, {granularity: "grapheme"});
+         yield [0, 0];
+         for (const part of __liveLiftGraphemes.segment(text)) yield [part.index + part.segment.length, 0];
+         return;
+       }
+       const patterns = typeof pattern === "string" ? [pattern] : pattern;
+       if (!Array.isArray(patterns) || patterns.some((item) => typeof item !== "string" || item === "")) {
+         throw new Error("LiveLift String.split expects a string or list of nonempty strings");
+       }
+       let cursor = 0;
+       while (cursor < text.length) {
+         let position = -1;
+         let length = 0;
+         for (const item of patterns) {
+           const found = text.indexOf(item, cursor);
+           if (found >= 0 && (position < 0 || found < position || (found === position && item.length > length))) {
+             position = found;
+             length = item.length;
+           }
+         }
+         if (position < 0) return;
+         yield [position, length];
+         cursor = position + length;
+       }
+     }
+     """},
+    {"__liveLiftSplit",
+     ~S"""
+     function __liveLiftSplit(text, pattern, trim, parts) {
+       text = __liveLiftString(text);
+       if (typeof pattern !== "string" &&
+           (!Array.isArray(pattern) || pattern.some((item) => typeof item !== "string" || item === ""))) {
+         throw new Error("LiveLift String.split expects a string or list of nonempty strings");
+       }
+       return __liveLiftSplitFromMatches(text, __liveLiftSplitPositions(text, pattern), trim, parts);
+     }
+     """},
+    {"__liveLiftSplitWhitespace",
+     ~S"""
+     function __liveLiftSplitWhitespace(text) {
+       text = __liveLiftString(text);
+       const whitespace = /[\u0009-\u000d\u0020\u0085\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+/g;
+       const matches = (function* () {
+         for (const match of text.matchAll(whitespace)) yield [match.index, match[0].length];
+       })();
+       return __liveLiftSplitFromMatches(text, matches, true, null);
+     }
+     """},
+    {"__liveLiftReplace",
+     ~S"""
+     function __liveLiftReplace(text, pattern, replacement, global) {
+       text = __liveLiftString(text);
+       if (typeof pattern !== "string" &&
+           (!Array.isArray(pattern) || pattern.some((item) => typeof item !== "string" || item === ""))) {
+         throw new Error("LiveLift String.replace expects a string or list of nonempty strings");
+       }
+       if (typeof replacement !== "string" && typeof replacement !== "function") {
+         throw new Error("LiveLift String.replace expects a string or one-argument callback");
+       }
+       let output = "";
+       let cursor = 0;
+       for (const [position, length] of __liveLiftSplitPositions(text, pattern)) {
+         const matched = text.slice(position, position + length);
+         const substituted = typeof replacement === "function" ? __liveLiftReplacementIodata(replacement(matched)) : replacement;
+         output += text.slice(cursor, position) + substituted;
+         if (output.length > 1048576) throw new Error("LiveLift state size limit exceeded");
+         cursor = position + length;
+         if (!global) break;
+       }
+       output += text.slice(cursor);
+       if (output.length > 1048576) throw new Error("LiveLift state size limit exceeded");
+       return output;
+     }
+     """},
+    {"__liveLiftReplacementIodata",
+     ~S"""
+     function __liveLiftReplacementIodata(value) {
+       const bytes = [];
+       const encoder = new TextEncoder();
+       const append = (part) => {
+         if (typeof part === "string") {
+           for (const byte of encoder.encode(part)) bytes.push(byte);
+         } else if (Number.isInteger(part) && part >= 0 && part <= 255) {
+           bytes.push(part);
+         } else if (Array.isArray(part)) {
+           for (const item of part) append(item);
+         } else {
+           throw new Error("LiveLift String.replace callback expects valid iodata");
+         }
+         if (bytes.length > 1048576) throw new Error("LiveLift state size limit exceeded");
+       };
+       append(value);
+       try { return new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(new Uint8Array(bytes)); }
+       catch { throw new Error("LiveLift String.replace callback returned invalid UTF-8"); }
+     }
+     """},
+    {"__liveLiftGraphemes", "let __liveLiftGraphemes;\n"},
+    {"__liveLiftStringLength",
+     ~S"""
+     function __liveLiftStringLength(value) {
+       if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") throw new Error("LiveLift requires Intl.Segmenter for String.length/1");
+       __liveLiftGraphemes ??= new Intl.Segmenter(undefined, {granularity: "grapheme"});
+       let count = 0;
+       for (const _segment of __liveLiftGraphemes.segment(__liveLiftString(value))) count += 1;
+       return count;
+     }
+     """},
+    {"__liveLiftAnd",
+     "function __liveLiftAnd(left, right) { return __liveLiftTruthy(left) ? right() : left; }\n"},
+    {"__liveLiftOr",
+     "function __liveLiftOr(left, right) { return __liveLiftTruthy(left) ? left : right(); }\n"},
+    {"__liveLiftMember",
+     ~S"""
+     function __liveLiftMember(list, value) {
+       return __liveLiftList(list).some((item) => __liveLiftEqual(item, value));
+     }
+     """},
+    {"__liveLiftFind",
+     ~S"""
+     function __liveLiftFind(list, fallback, predicate) {
+       for (const item of __liveLiftList(list)) {
+         if (__liveLiftTruthy(predicate(item))) return item;
+       }
+       return fallback;
+     }
+     """},
+    {"__liveLiftReduce",
+     ~S"""
+     function __liveLiftReduce(list, initial, callback, seeded) {
+       list = __liveLiftList(list);
+       if (!seeded && list.length === 0) throw new Error("LiveLift Enum.reduce/2 requires a nonempty list");
+       let accumulator = seeded ? initial : list[0];
+       for (let index = seeded ? 0 : 1; index < list.length; index += 1) {
+         accumulator = callback(list[index], accumulator);
+       }
+       return accumulator;
+     }
+     """},
+    {"__liveLiftStringCompare",
+     ~S"""
+     function __liveLiftStringCompare(left, right) {
+       const a = Array.from(left, (character) => character.codePointAt(0));
+       const b = Array.from(right, (character) => character.codePointAt(0));
+       for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
+         if (a[index] !== b[index]) return a[index] < b[index] ? -1 : 1;
+       }
+       return Math.sign(a.length - b.length);
+     }
+     """},
+    {"__liveLiftTermRank",
+     ~S"""
+     function __liveLiftTermRank(value) {
+       if (typeof value === "number" || __liveLiftIsFloat(value)) return 0;
+       if (value === null || typeof value === "boolean") return 1;
+       if (value !== null && typeof value === "object" && !Array.isArray(value)) return 2;
+       if (Array.isArray(value)) return 3;
+       if (typeof value === "string") return 4;
+       throw new Error("LiveLift expected a sortable state value");
+     }
+     """},
+    {"__liveLiftTermCompare",
+     ~S"""
+     function __liveLiftTermCompare(left, right) {
+       const leftRank = __liveLiftTermRank(left);
+       const rightRank = __liveLiftTermRank(right);
+       if (leftRank !== rightRank) return Math.sign(leftRank - rightRank);
+       if (leftRank === 0) return Math.sign(__liveLiftNumber(left) - __liveLiftNumber(right));
+       if (leftRank === 1) {
+         const name = (value) => value === null ? "nil" : String(value);
+         return __liveLiftStringCompare(name(left), name(right));
+       }
+       if (leftRank === 4) return __liveLiftStringCompare(left, right);
+       if (leftRank === 3) {
+         for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
+           const order = __liveLiftTermCompare(left[index], right[index]);
+           if (order !== 0) return order;
+         }
+         return Math.sign(left.length - right.length);
+       }
+       const leftKeys = Object.keys(left).sort(__liveLiftStringCompare);
+       const rightKeys = Object.keys(right).sort(__liveLiftStringCompare);
+       if (leftKeys.length !== rightKeys.length) return Math.sign(leftKeys.length - rightKeys.length);
+       for (let index = 0; index < leftKeys.length; index += 1) {
+         const order = __liveLiftStringCompare(leftKeys[index], rightKeys[index]);
+         if (order !== 0) return order;
+       }
+       for (const key of leftKeys) {
+         const order = __liveLiftTermCompare(left[key], right[key]);
+         if (order !== 0) return order;
+       }
+       return 0;
+     }
+     """},
+    {"__liveLiftSortBy",
+     ~S"""
+     function __liveLiftSortBy(list, mapper) {
+       const projected = __liveLiftList(list).map((item, index) => ({item, index, key: mapper(item)}));
+       projected.sort((left, right) => __liveLiftTermCompare(left.key, right.key) || left.index - right.index);
+       return projected.map(({item}) => item);
+     }
+     """},
+    {"__liveLiftCount",
+     ~S"""
+     function __liveLiftCount(list, predicate) {
+       let count = 0;
+       for (const item of __liveLiftList(list)) {
+         if (__liveLiftTruthy(predicate(item))) count += 1;
+       }
+       return count;
+     }
+     """},
+    {"__liveLiftChardata",
+     ~S"""
+     function __liveLiftChardata(value) {
+       if (typeof value === "string") return value;
+       if (typeof value === "number") {
+         if (!Number.isSafeInteger(value) || value < 0 || value > 0x10ffff ||
+             (value >= 0xd800 && value <= 0xdfff)) throw new Error("LiveLift expected a Unicode code point");
+         return String.fromCodePoint(value);
+       }
+       if (Array.isArray(value)) return value.map(__liveLiftChardata).join("");
+       throw new Error("LiveLift expected chardata");
+     }
+     """},
+    {"__liveLiftJoinValue",
+     ~S"""
+     function __liveLiftJoinValue(value) {
+       if (value === null) return "";
+       if (typeof value === "string") return value;
+       if (typeof value === "boolean") return String(value);
+       if (__liveLiftIsFloat(value)) return value.$live_lift_float;
+       if (typeof value === "number") return String(__liveLiftInt(value));
+       if (Array.isArray(value)) return __liveLiftChardata(value);
+       throw new Error("LiveLift Enum.join expects String.Chars values");
+     }
+     """},
+    {"__liveLiftJoin",
+     ~S"""
+     function __liveLiftJoin(list, separator) {
+       list = __liveLiftList(list);
+       separator = __liveLiftString(separator);
+       return list.map(__liveLiftJoinValue).join(separator);
+     }
+     """},
+    {"__liveLiftFlatMap",
+     ~S"""
+     function __liveLiftFlatMap(list, callback) {
+       const result = [];
+       for (const item of __liveLiftList(list)) {
+         const part = __liveLiftList(callback(item));
+         if (result.length + part.length > 10000) throw new Error("LiveLift list length limit exceeded");
+         for (const value of part) result.push(value);
+       }
+       return result;
+     }
+     """},
+    {"__liveLiftWithIndex",
+     ~S"""
+     function __liveLiftWithIndex(list, callback) {
+       return __liveLiftList(list).map((item, index) => callback(item, index));
+     }
+     """},
+    {"__liveLiftTake",
+     ~S"""
+     function __liveLiftTake(list, count) {
+       list = __liveLiftList(list);
+       count = __liveLiftInt(count);
+       return count < 0 ? list.slice(Math.max(list.length + count, 0)) : list.slice(0, count);
+     }
+     """},
+    {"__liveLiftDrop",
+     ~S"""
+     function __liveLiftDrop(list, count) {
+       list = __liveLiftList(list);
+       count = __liveLiftInt(count);
+       return count < 0 ? list.slice(0, Math.max(list.length + count, 0)) : list.slice(count);
+     }
+     """},
+    {"__liveLiftUniq",
+     ~S"""
+     function __liveLiftUniq(list) {
+       const output = [];
+       for (const item of __liveLiftList(list)) {
+         if (!output.some((existing) => __liveLiftEqual(existing, item))) output.push(item);
+       }
+       return output;
+     }
+     """}
+  ]
+
+  @helper_names MapSet.new(Enum.map(@helper_definitions, &elem(&1, 0)))
+  @helper_deps Map.new(@helper_definitions, fn {name, source} ->
+                 refs =
+                   Regex.scan(~r/\b__liveLift[A-Za-z0-9_]+\b/, source)
+                   |> List.flatten()
+                   |> Enum.filter(&(&1 != name and MapSet.member?(@helper_names, &1)))
+                   |> Enum.uniq()
+
+                 {name, refs}
+               end)
 
   @changeset_helpers ~S"""
   function __liveLiftChangeset(data, params, fields, rules, projection) {
@@ -587,19 +760,25 @@ defmodule LiveLift.Client.Compiler do
     {entries, template} = compile_parts(module)
     timers = timer_specs(component_timers(module))
     formatters = template_formatters(template)
+    changeset = changeset_helpers([timers | entries])
+    formatter_js = formatter_sources(formatters)
+
+    template_js =
+      if is_list(template),
+        do: "export const template = #{template_javascript(template, formatters)};\n",
+        else: ""
+
+    helpers = used_helpers([changeset, formatter_js, timers, template_js | entries])
 
     "// Generated by LiveLift. Do not edit.\n" <>
-      @helpers <>
-      changeset_helpers([timers | entries]) <>
-      formatter_sources(formatters) <>
+      helpers <>
+      changeset <>
+      formatter_js <>
       "export const actions = {\n" <>
       Enum.map_join(entries, ",\n", &("  " <> &1)) <>
       "\n};\n" <>
       "export const timers = #{timers};\n" <>
-      if(is_list(template),
-        do: "export const template = #{template_javascript(template, formatters)};\n",
-        else: ""
-      )
+      template_js
   end
 
   @spec compile_registry([module()]) :: String.t()
@@ -649,32 +828,72 @@ defmodule LiveLift.Client.Compiler do
       end)
 
     entries = Enum.map(views, & &1.entry)
+    changeset = changeset_helpers(entries)
+
+    form =
+      if Enum.any?(entries, &String.contains?(&1, "__liveLiftFormParams(")),
+        do: @form_helpers,
+        else: ""
+
+    timer =
+      if Enum.any?(modules, &(map_size(component_timers(&1)) > 0)),
+        do: @timer_runtime,
+        else: ""
+
+    class =
+      if Enum.any?(entries, &String.contains?(&1, "__liveLiftPrepareClasses(")),
+        do: @class_runtime,
+        else: ""
+
+    draft = if Enum.any?(views, & &1.drafts?), do: @draft_runtime, else: ""
+    formatter = formatter_sources(Enum.flat_map(views, & &1.formatters))
+
+    local =
+      if Enum.any?(entries, &String.contains?(&1, "__liveLiftLocalActions(hook,")),
+        do: @local_runtime,
+        else: ""
+
+    helpers = used_helpers([changeset, form, timer, class, draft, formatter, local | entries])
 
     header =
       "// Generated by LiveLift. Do not edit.\n" <>
-        @helpers <>
-        changeset_helpers(entries) <>
-        if(Enum.any?(entries, &String.contains?(&1, "__liveLiftFormParams(")),
-          do: @form_helpers,
-          else: ""
-        ) <>
-        if(Enum.any?(modules, &(map_size(component_timers(&1)) > 0)),
-          do: @timer_runtime,
-          else: ""
-        ) <>
-        if(Enum.any?(entries, &String.contains?(&1, "__liveLiftPrepareClasses(")),
-          do: @class_runtime,
-          else: ""
-        ) <>
-        if(Enum.any?(views, & &1.drafts?), do: @draft_runtime, else: "") <>
-        formatter_sources(Enum.flat_map(views, & &1.formatters)) <>
-        if(Enum.any?(entries, &String.contains?(&1, "__liveLiftLocalActions(hook,")),
-          do: @local_runtime,
-          else: ""
-        ) <>
+        helpers <>
+        changeset <>
+        form <>
+        timer <>
+        class <>
+        draft <>
+        formatter <>
+        local <>
         "export const views = {\n"
 
     {header, views}
+  end
+
+  defp used_helpers(sources) do
+    initial =
+      sources
+      |> Enum.flat_map(fn source ->
+        Regex.scan(~r/\b__liveLift[A-Za-z0-9_]+\b/, source) |> List.flatten()
+      end)
+      |> Enum.filter(&MapSet.member?(@helper_names, &1))
+
+    needed = expand_helper_deps(initial, MapSet.new())
+
+    @helper_definitions
+    |> Enum.filter(fn {name, _source} -> MapSet.member?(needed, name) end)
+    |> Enum.map_join(fn {_name, source} -> source end)
+  end
+
+  defp expand_helper_deps([], seen), do: seen
+
+  defp expand_helper_deps([name | rest], seen) do
+    if MapSet.member?(seen, name) do
+      expand_helper_deps(rest, seen)
+    else
+      deps = Map.get(@helper_deps, name, [])
+      expand_helper_deps(deps ++ rest, MapSet.put(seen, name))
+    end
   end
 
   defp template_javascript(template, formatters) do
@@ -945,7 +1164,7 @@ defmodule LiveLift.Client.Compiler do
   @spec compile_action(atom(), atom(), Macro.t()) :: String.t()
   def compile_action(name, arg, body) when is_atom(name) and is_atom(arg) do
     name_string = identifier!(name)
-    arg_string = identifier!(arg)
+    arg_string = js_var!(arg)
     expression = compile_expr(IR.normalize(body), arg)
 
     "#{name_string}: (#{arg_string}) => #{expression}"
@@ -954,8 +1173,8 @@ defmodule LiveLift.Client.Compiler do
   def compile_action(name, [state, event], body)
       when is_atom(name) and is_atom(state) and is_atom(event) do
     name_string = identifier!(name)
-    state_string = identifier!(state)
-    event_string = identifier!(event)
+    state_string = js_var!(state)
+    event_string = js_var!(event)
     expression = compile_expr(IR.normalize(body), [state, event])
     "#{name_string}: (#{state_string}, #{event_string}) => #{expression}"
   end
@@ -971,12 +1190,12 @@ defmodule LiveLift.Client.Compiler do
 
   defp compile_expr({name, _, context}, arg)
        when name == arg and (is_atom(context) or is_nil(context)),
-       do: Atom.to_string(arg)
+       do: js_var!(arg)
 
   defp compile_expr({name, _, context}, args)
        when is_list(args) and is_atom(name) and (is_atom(context) or is_nil(context)) do
     if name in args,
-      do: Atom.to_string(name),
+      do: js_var!(name),
       else: raise(ArgumentError, "unsupported client variable: #{name}")
   end
 
@@ -1017,7 +1236,7 @@ defmodule LiveLift.Client.Compiler do
     do: compile_changeset_projection(source, projection, arg)
 
   defp compile_expr({:__live_lift_error_count__, _, [meta]}, _arg) when is_atom(meta),
-    do: "__liveLiftMapGet(#{identifier!(meta)}, \"count\", null)"
+    do: "__liveLiftMapGet(#{js_var!(meta)}, \"count\", null)"
 
   defp compile_expr({:__live_lift_unsupported_error_meta__, _, []}, _arg) do
     raise ArgumentError,
@@ -1235,7 +1454,7 @@ defmodule LiveLift.Client.Compiler do
       end)
 
     callback = compile_expr(body, List.wrap(args) ++ [message, meta])
-    "#{errors}.map(([#{identifier!(message)}, #{identifier!(meta)}]) => #{callback})"
+    "#{errors}.map(([#{js_var!(message)}, #{js_var!(meta)}]) => #{callback})"
   end
 
   defp compile_expr(
@@ -1245,7 +1464,7 @@ defmodule LiveLift.Client.Compiler do
        )
        when operation in [:map, :filter, :reject, :any?, :all?] and is_atom(variable) and
               (is_atom(context) or is_nil(context)) do
-    variable_name = identifier!(variable)
+    variable_name = js_var!(variable)
     callback = compile_expr(body, List.wrap(args) ++ [variable])
 
     method =
@@ -1320,7 +1539,7 @@ defmodule LiveLift.Client.Compiler do
          args
        )
        when is_atom(variable) and (is_atom(context) or is_nil(context)) do
-    name = identifier!(variable)
+    name = js_var!(variable)
     key = compile_expr(body, List.wrap(args) ++ [variable])
     "__liveLiftSortBy(#{compile_expr(list, args)}, (#{name}) => #{key})"
   end
@@ -1335,7 +1554,7 @@ defmodule LiveLift.Client.Compiler do
          args
        )
        when is_atom(variable) and (is_atom(context) or is_nil(context)) do
-    name = identifier!(variable)
+    name = js_var!(variable)
     predicate = compile_expr(body, List.wrap(args) ++ [variable])
     "__liveLiftCount(#{compile_expr(list, args)}, (#{name}) => #{predicate})"
   end
@@ -1354,7 +1573,7 @@ defmodule LiveLift.Client.Compiler do
          args
        )
        when is_atom(variable) and (is_atom(context) or is_nil(context)) do
-    name = identifier!(variable)
+    name = js_var!(variable)
     projection = compile_expr(body, List.wrap(args) ++ [variable])
     "__liveLiftFlatMap(#{compile_expr(list, args)}, (#{name}) => #{projection})"
   end
@@ -1370,8 +1589,8 @@ defmodule LiveLift.Client.Compiler do
        when is_atom(item) and is_atom(index) and item != index and
               (is_atom(item_context) or is_nil(item_context)) and
               (is_atom(index_context) or is_nil(index_context)) do
-    item_name = identifier!(item)
-    index_name = identifier!(index)
+    item_name = js_var!(item)
+    index_name = js_var!(index)
     result = compile_expr(body, List.wrap(args) ++ [item, index])
     "__liveLiftWithIndex(#{compile_expr(list, args)}, (#{item_name}, #{index_name}) => #{result})"
   end
@@ -1498,7 +1717,7 @@ defmodule LiveLift.Client.Compiler do
         {:->, _, [[pattern], result]} ->
           {descriptor, names} = compile_case_pattern(pattern)
           inputs = Enum.map_join(names, ", ", &"$liveLiftCaseBindings[#{Jason.encode!(&1)}]")
-          parameters = Enum.join(names, ", ")
+          parameters = Enum.map_join(names, ", ", &js_var!/1)
 
           "if (__liveLiftMatch($liveLiftCaseValue, #{Jason.encode!(descriptor)}, " <>
             "($liveLiftCaseBindings = Object.create(null)))) { " <>
@@ -1615,7 +1834,7 @@ defmodule LiveLift.Client.Compiler do
          args
        )
        when is_atom(variable) and (is_atom(context) or is_nil(context)) do
-    name = identifier!(variable)
+    name = js_var!(variable)
     expression = compile_expr(body, List.wrap(args) ++ [variable])
 
     "__liveLiftReplace(#{compile_expr(text, args)}, #{compile_expr(pattern, args)}, (#{name}) => #{expression}, #{global})"
@@ -1626,15 +1845,15 @@ defmodule LiveLift.Client.Compiler do
   end
 
   defp compile_find(list, fallback, variable, body, args) do
-    name = identifier!(variable)
+    name = js_var!(variable)
     predicate = compile_expr(body, List.wrap(args) ++ [variable])
 
     "__liveLiftFind(#{compile_expr(list, args)}, #{compile_expr(fallback, args)}, (#{name}) => #{predicate})"
   end
 
   defp compile_reduce(list, initial, body, item, acc, args, seeded) do
-    item_name = identifier!(item)
-    acc_name = identifier!(acc)
+    item_name = js_var!(item)
+    acc_name = js_var!(acc)
     expression = compile_expr(body, List.wrap(args) ++ [item, acc])
 
     "__liveLiftReduce(#{compile_expr(list, args)}, #{compile_expr(initial, args)}, " <>
@@ -1763,6 +1982,12 @@ defmodule LiveLift.Client.Compiler do
     else
       raise ArgumentError, "unsupported client identifier: #{identifier}"
     end
+  end
+
+  defp js_var!(name) when is_atom(name), do: name |> identifier!() |> js_var!()
+
+  defp js_var!(name) when is_binary(name) do
+    if name in @js_reserved_words, do: "$liveLiftVar_" <> name, else: name
   end
 
   defp compile_parts(module) do

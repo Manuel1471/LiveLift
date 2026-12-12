@@ -1563,4 +1563,220 @@ defmodule LiveLift.ComponentTest do
 
   defp restore_env(key, nil), do: Application.delete_env(:live_lift, key)
   defp restore_env(key, value), do: Application.put_env(:live_lift, key, value)
+
+  test "assign/3, update/3, and assign_new/3 reject reserved LiveView and LiveLift keys with E055" do
+    reserved_keys = [
+      :flash,
+      :uploads,
+      :streams,
+      :socket,
+      :myself,
+      :__changed__,
+      :__live_lift_revision,
+      :__live_lift_instance,
+      :__proto__,
+      :constructor,
+      :prototype
+    ]
+
+    for {key, index} <- Enum.with_index(reserved_keys),
+        {op, expr} <- [
+          {"assign/3", "assign(socket, #{inspect(key)}, 1)"},
+          {"update/3", "update(socket, #{inspect(key)}, &(&1))"},
+          {"assign_new/3", "assign_new(socket, #{inspect(key)}, fn -> 1 end)"}
+        ] do
+      source = """
+      defmodule LiveLift.ComponentTest.ReservedKey#{index}#{String.replace(op, "/", "")} do
+        use Phoenix.LiveComponent
+        use LiveLift
+
+        def render(assigns), do: ~H"<button phx-click='go'>Go</button>"
+
+        @client true
+        def handle_event("go", _params, socket), do: {:noreply, #{expr}}
+      end
+      """
+
+      assert_raise ArgumentError,
+                   ~r/reserved_keys\.ex:8:.*#{Regex.escape(op)}.*\(E055\).*docs\/errors\/E055\.md/s,
+                   fn -> Code.compile_string(source, "reserved_keys.ex") end
+    end
+  end
+
+  test "local function components with pattern matching on assigns are rejected with E062" do
+    for {kind, head, index} <- [
+          {"defp", "badge(%{active: true} = assigns)", 1},
+          {"def", "badge(%{label: _label} = assigns)", 2}
+        ] do
+      source = """
+      defmodule LiveLift.ComponentTest.PatternLocalComponent#{index} do
+        use Phoenix.LiveComponent
+        use LiveLift
+
+        #{kind} #{head} do
+          ~H"<span>Active</span>"
+        end
+
+        def render(assigns), do: ~H"<div><.badge active={@active} /></div>"
+
+        @client true
+        def handle_event("toggle", _params, socket), do: {:noreply, assign(socket, :active, true)}
+      end
+      """
+
+      assert_raise ArgumentError,
+                   ~r/pattern_local\.ex:5:.*cannot pattern match on assigns.*\(E062\).*docs\/errors\/E062\.md/s,
+                   fn -> Code.compile_string(source, "pattern_local.ex") end
+    end
+  end
+
+  defmodule UpdateSocketAssigns do
+    use Phoenix.LiveComponent
+    use LiveLift
+
+    def render(assigns) do
+      ~H"""
+      <div>
+        <output>{@count}</output>
+        <output>{@step}</output>
+        <button phx-click="step" phx-target={@myself}>Step</button>
+        <button phx-click="piped_step" phx-target={@myself}>Piped</button>
+      </div>
+      """
+    end
+
+    @client true
+    def handle_event("step", _params, socket) do
+      {:noreply, update(socket, :count, &(&1 + socket.assigns.step))}
+    end
+
+    @client true
+    def handle_event("piped_step", _params, socket) do
+      {:noreply, socket |> assign(:step, 10) |> update(:count, &(&1 + socket.assigns.step))}
+    end
+  end
+
+  defmodule ShadowedParamComponent do
+    use Phoenix.LiveComponent
+    use LiveLift
+
+    def render(assigns) do
+      ~H"""
+      <div>
+        <output>{@result}</output>
+        <output>{@last}</output>
+        <button phx-click="map_shadow" phx-target={@myself}>Map</button>
+        <button phx-click="case_shadow" phx-target={@myself}>Case</button>
+      </div>
+      """
+    end
+
+    @client true
+    def handle_event("map_shadow", %{"x" => x, "y" => y}, socket) do
+      {:noreply,
+       socket
+       |> assign(:items, Enum.map(socket.assigns.items, fn x -> x <> y end))
+       |> assign(:last, x)}
+    end
+
+    @client true
+    def handle_event("case_shadow", %{"x" => x, "y" => y}, socket) do
+      {:noreply,
+       assign(
+         socket,
+         :result,
+         case socket.assigns.value do
+           %{x: x} -> x <> y
+           [x | _rest] -> x <> "!"
+           nil -> x
+           x -> x <> "?"
+         end
+       )}
+    end
+  end
+
+  test "update/3 rewrites socket.assigns references with Elixir and Node parity" do
+    initial = %{count: 5, step: 3}
+    javascript = LiveLift.Client.Compiler.compile_module(UpdateSocketAssigns)
+
+    for event <- ["step", "piped_step"] do
+      socket = %Phoenix.LiveView.Socket{
+        assigns: Map.merge(initial, %{id: "update-assigns", __changed__: %{}})
+      }
+
+      {:reply, %{state: expected}, _} =
+        UpdateSocketAssigns.handle_event(event, %{"_live_lift_seq" => 1}, socket)
+
+      script =
+        javascript <>
+          "\nconsole.log(JSON.stringify(actions.#{event}(#{Jason.encode!(initial)})));"
+
+      {output, 0} = System.cmd("node", ["--input-type=module", "--eval", script])
+      assert Jason.decode!(output) == Jason.decode!(Jason.encode!(expected))
+
+      if event == "step" do
+        assert expected == %{count: 8, step: 3}
+      else
+        assert expected == %{count: 8, step: 10}
+      end
+    end
+  end
+
+  test "map-pattern event params respect variable shadowing in fn and case with Node parity" do
+    javascript = LiveLift.Client.Compiler.compile_module(ShadowedParamComponent)
+
+    map_state = %{items: ["a", "b"], last: "", result: "", value: nil}
+    map_params = %{"x" => "outer", "y" => "!"}
+
+    socket = %Phoenix.LiveView.Socket{
+      assigns: Map.merge(map_state, %{id: "shadow-map", __changed__: %{}})
+    }
+
+    {:reply, %{state: expected_map}, _} =
+      ShadowedParamComponent.handle_event(
+        "map_shadow",
+        Map.put(map_params, "_live_lift_seq", 1),
+        socket
+      )
+
+    assert expected_map.items == ["a!", "b!"]
+    assert expected_map.last == "outer"
+
+    map_script =
+      javascript <>
+        "\nconsole.log(JSON.stringify(actions.map_shadow(#{Jason.encode!(map_state)}, {params: #{Jason.encode!(map_params)}})));"
+
+    {map_output, 0} = System.cmd("node", ["--input-type=module", "--eval", map_script])
+    assert Jason.decode!(map_output) == Jason.decode!(Jason.encode!(expected_map))
+
+    for {value, expected_result} <- [
+          {%{x: "inner"}, "inner!"},
+          {["head", "tail"], "head!"},
+          {nil, "outer"},
+          {"direct", "direct?"}
+        ] do
+      case_state = %{items: [], last: "", result: "", value: value}
+      case_params = %{"x" => "outer", "y" => "!"}
+
+      case_socket = %Phoenix.LiveView.Socket{
+        assigns: Map.merge(case_state, %{id: "shadow-case", __changed__: %{}})
+      }
+
+      {:reply, %{state: expected_case}, _} =
+        ShadowedParamComponent.handle_event(
+          "case_shadow",
+          Map.put(case_params, "_live_lift_seq", 1),
+          case_socket
+        )
+
+      assert expected_case.result == expected_result
+
+      case_script =
+        javascript <>
+          "\nconsole.log(JSON.stringify(actions.case_shadow(#{Jason.encode!(case_state)}, {params: #{Jason.encode!(case_params)}})));"
+
+      {case_output, 0} = System.cmd("node", ["--input-type=module", "--eval", case_script])
+      assert Jason.decode!(case_output) == Jason.decode!(Jason.encode!(expected_case))
+    end
+  end
 end

@@ -72,14 +72,18 @@ defmodule LiveLift.Template.FallbackParser do
   defp nodes(%{rest: <<"<%", next, _::binary>>} = state, _tag, _acc) when next != ?%,
     do: reject_eex!(state)
 
-  defp nodes(%{rest: <<"<!", name::binary-size(7), _::binary>>} = state, _tag, _acc)
-       when name in ["doctype", "DOCTYPE"] do
-    Diagnostic.error!(
-      "E061",
-      state.file,
-      "#{state.line}:#{state.column}",
-      "document declarations belong in the Phoenix root layout"
-    )
+  defp nodes(%{rest: <<"<!", name::binary-size(7), _::binary>>} = state, tag, acc) do
+    if String.downcase(name, :ascii) == "doctype" do
+      Diagnostic.error!(
+        "E061",
+        state.file,
+        "#{state.line}:#{state.column}",
+        "document declarations belong in the Phoenix root layout"
+      )
+    else
+      {node, state} = element(state)
+      nodes(state, tag, [node | acc])
+    end
   end
 
   defp nodes(%{rest: "<" <> _} = state, tag, acc) do

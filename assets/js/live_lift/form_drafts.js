@@ -106,6 +106,8 @@ function __liveLiftPrepareDrafts(root) {
     }
   }
 
+  const controller = new AbortController();
+
   root.addEventListener("input", ({target: field}) => {
     if (!field.hasAttribute?.(__liveLiftDraftMarker) || field.matches(":disabled") || field.readOnly) return;
     // Capture the edit before sync can hydrate a newly rendered or re-scoped element.
@@ -125,22 +127,29 @@ function __liveLiftPrepareDrafts(root) {
     } catch {
       // A failed replacement leaves the preceding persisted record available.
     }
-  }, true);
+  }, {capture: true, signal: controller.signal});
 
   root.addEventListener("reset", (event) => {
     window.setTimeout(() => {
-      if (event.defaultPrevented) return;
+      if (controller.signal.aborted || event.defaultPrevented) return;
       for (const [field, entry] of fields) {
         if (field.form !== event.target || entry.key !== keyFor(field)) continue;
         entry.record = undefined;
         discard(entry.key);
       }
     }, 0);
-  });
+  }, {signal: controller.signal});
 
-  new window.MutationObserver(scan).observe(root, {
+  const observer = new window.MutationObserver(scan);
+  observer.observe(root, {
     subtree: true, childList: true, attributes: true,
     attributeFilter: [__liveLiftDraftMarker, "id", "name", "type", "form", "phx-submit", "phx-change", "phx-auto-recover", "value"],
+  });
+  root.__liveLiftCleanup?.(() => {
+    controller.abort();
+    observer.disconnect();
+    fields.clear();
+    __liveLiftDraftRoots.delete(root);
   });
   scan();
 }

@@ -230,6 +230,14 @@ defmodule LiveLift.TemplatePropertyParityTest do
       {~S(<svg><font CoLoR='red'>Example</font></svg>), 40,
        "move this HTML outside the SVG element", "<font> ends SVG parsing in HTML"},
       {~S(<svg><desc><title>{@value}</title></desc></svg>), 40, "use plain text",
+       "render this markup in LiveView"},
+      {~S(<textarea><!-- note --></textarea>), 40, "does not support < inside static text",
+       "render this markup in LiveView"},
+      {"<div>\n  <tExTaRea><!-- note --></tExTaRea>\n</div>", 41,
+       "does not support < inside static text", "render this markup in LiveView"},
+      {~S(<table><col /></table>), 40, "wrap <col> in <colgroup>",
+       "render this markup in LiveView"},
+      {"<table>\n  <cOl />\n</table>", 41, "wrap <col> in <colgroup>",
        "render this markup in LiveView"}
     ]
 
@@ -260,6 +268,11 @@ defmodule LiveLift.TemplatePropertyParityTest do
 
     accepted = [
       {~S(<title>Plain page title</title>), "title"},
+      {~S(<textarea>{@value}</textarea>), "textarea"},
+      {~S(<textarea>plain &lt; text</textarea>), "textarea"},
+      {~S(<table><colgroup><col /></colgroup></table>), "table"},
+      {~S(<table><colgroup><col /><col /></colgroup><tbody><tr><td>Cell</td></tr></tbody></table>),
+       "table"},
       {~S(<svg><title>{@value}</title></svg>), "svg"},
       {~S(<svg><title><span>x</span></title></svg>), "svg"},
       {~S(<svg><font id='ok'></font></svg>), "svg"},
@@ -336,6 +349,50 @@ defmodule LiveLift.TemplatePropertyParityTest do
       {~S(<div CLASS="static" class={@title}>Text</div>), "E061"},
       {~S(<button aria-label="first" ARIA-LABEL="second">Open</button>), "E061"},
       {~S(<button phx-click="open" DATA-LIVE-LIFT-ACTION="other">Open</button>), "E061"},
+      {~S(<button data-live-lift-action="open">Open</button>), "E061"},
+      {~S(<div data-live-lift-state="{}">State</div>), "E061"},
+      {~S(<div data-live-lift-key="1">Key</div>), "E061"},
+      {~S(<input name="note" DATA-LIVE-LIFT-DRAFT="draft" />), "E061"},
+      {~S(<div phx-hook="CustomHook">Hook</div>), "E063"},
+      {~S(<div PHX-HOOK="CustomHook">Hook</div>), "E063"},
+      {~S(<div phx-update="ignore">Ignore</div>), "E063"},
+      {~S(<div Phx-Update="stream">Stream</div>), "E063"},
+      {~S(<button phx-throttle="100">Fast</button>), "E063"},
+      {~S(<div phx-click-away="close">Modal</div>), "E063"},
+      {~S(<div phx-window-keydown="nav">Nav</div>), "E063"},
+      {~S(<div phx-window-focus="focus">Focus</div>), "E063"},
+      {~S(<input phx-keydown="down" />), "E063"},
+      {~S(<input phx-keyup="up" />), "E063"},
+      {~S(<input phx-blur="blur" />), "E063"},
+      {~S(<input phx-focus="focus" />), "E063"},
+      {~S(<div phx-mounted="ready">Mounted</div>), "E063"},
+      {~S(<div phx-remove="bye">Remove</div>), "E063"},
+      {~S(<button phx-disable-with="Saving...">Save</button>), "E063"},
+      {~S(<div phx-viewport-top="prev">Prev</div>), "E063"},
+      {~S(<div phx-viewport-bottom="next">Next</div>), "E063"},
+      {~S(<math><mi>x</mi></math>), "E064"},
+      {~S(<mAtH><mi>x</mi></mAtH>), "E064"},
+      {~S(<html><body>Hi</body></html>), "E064"},
+      {~S(<hTmL><p>Hi</p></hTmL>), "E064"},
+      {~S(<head><title>Hi</title></head>), "E064"},
+      {~S(<hEaD></hEaD>), "E064"},
+      {~S(<body><p>Hi</p></body>), "E064"},
+      {~S(<bOdY><p>Hi</p></bOdY>), "E064"},
+      {~S(<frameset></frameset>), "E064"},
+      {~S(<fRaMeSeT></fRaMeSeT>), "E064"},
+      {~S(<image href="/logo.png" />), "E064"},
+      {~S(<iMaGe href="/logo.png" />), "E064"},
+      {~S(<svg><desc><image href="/logo.png" /></desc></svg>), "E064"},
+      {~S(<fOrm phx-submit="save"><iNput type="checkbox" name="flag" /></fOrm>), "E063"},
+      {~S(<fOrm phx-submit="save"><sElEcT MULTIPLE name="kind"><oPtIoN>A</oPtIoN></sElEcT></fOrm>),
+       "E063"},
+      {~S(<iNput TYPE="RADIO" NAME="kind" phx-change="open" />), "E063"},
+      {~S(<tExTaRea><span>not text</span></tExTaRea>), "E061"},
+      {~S(<textarea><!-- note --></textarea>), "E064"},
+      {~S(<table><col /></table>), "E064"},
+      {~S(<tAbLe><cOl /></tAbLe>), "E064"},
+      {~S(<bR>child</bR>), "E064"},
+      {~S(<iNput name="a">child</iNput>), "E064"},
       {~S(<input name="note" data-live-lift-draft="draft" />), "E054"},
       {~S'<button phx-click={Phoenix.LiveView.JS.push("open")}>Open</button>', "E053"}
     ]
@@ -388,6 +445,47 @@ defmodule LiveLift.TemplatePropertyParityTest do
       assert html =~ ~S(multiple="" name="kind")
       refute html =~ "data-live-lift-submit"
     end
+  end
+
+  test "mixed-case HTML tags normalize outside SVG while SVG preserves tag casing and allows image" do
+    source = ~S'''
+    <tAbLe><tR><td><bR /></td></tR></tAbLe>
+    <sElEcT name="kind"><oPtIoN selected={@active}>A</oPtIoN></sElEcT>
+    <tExTaRea>
+    {@label}</tExTaRea>
+    <sVg><linearGradient id="g"></linearGradient><image href="/logo.png" /></sVg>
+    '''
+
+    [native, fallback] =
+      for parser <- [Parser, FallbackParser] do
+        parser.parse!(source, "mixed.heex")
+        |> Template.compile_parsed("mixed.heex", {:liveview, []})
+      end
+
+    assert native == fallback
+    elements = Enum.filter(native, &(&1.type == "element"))
+    assert [table, select, textarea, svg] = elements
+    assert table.tag == "table"
+
+    assert [%{tag: "tr", children: [%{tag: "td", children: [%{tag: "br", void: true}]}]}] =
+             table.children
+
+    assert select.tag == "select"
+    assert [%{tag: "option"}] = select.children
+    assert textarea.tag == "textarea"
+
+    assert [%{type: "text", value: "", html_line_break: "\n"}, %{type: "binding"}] =
+             textarea.children
+
+    assert svg.tag == "svg"
+    assert [%{tag: "linearGradient"}, %{tag: "image"}] = svg.children
+
+    html = render_html(elements, %{active: true, label: "Hi"})
+    assert html =~ "<table><tr><td><br></td></tr></table>"
+    assert html =~ ~s(<textarea>\nHi</textarea>)
+
+    assert html =~
+             ~s(<svg><linearGradient id="g"></linearGradient><image href="/logo.png"></image></svg>)
   end
 
   test "marked form constraints apply across local components and default slots" do

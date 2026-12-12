@@ -10,7 +10,9 @@ defmodule LiveLift.Template do
   @native_dynamic_attributes ~w(class title aria-label value id data-live-lift-draft)
   @events ~w($click $server $input $change $submit)
   @void_tags ~w(area base br col embed hr img input link meta param source track wbr)
-  @forbidden_tags ~w(script iframe object embed base link meta style xmp noembed noframes plaintext noscript template listing foreignobject animate animatecolor animatemotion animatetransform set)
+  @forbidden_tags ~w(script iframe object embed base link meta style xmp noembed noframes plaintext noscript template listing foreignobject animate animatecolor animatemotion animatetransform set math html head body frameset)
+  @unsupported_phx_attrs ~w(phx-hook phx-update phx-throttle phx-click-away phx-keydown phx-keyup phx-blur phx-focus phx-mounted phx-remove phx-disable-with)
+  @unsupported_phx_prefixes ["phx-window-", "phx-viewport-"]
   # WHATWG HTML, "The rules for parsing tokens in foreign content".
   # https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inforeign
   @svg_exit_tags ~w(b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var)
@@ -104,12 +106,13 @@ defmodule LiveLift.Template do
   defp adapt_liveview_node(node, _file, _events), do: node
 
   defp adapt_node_attrs!(:tag, tag, attrs, file, line, events) do
-    attrs = normalize_control_attrs(tag, attrs)
-    validate_native_debounce!(tag, attrs, file, line)
-    validate_change_control!(tag, attrs, file, line, events)
+    lower = String.downcase(tag, :ascii)
+    attrs = normalize_control_attrs(lower, attrs)
+    validate_native_debounce!(lower, attrs, file, line)
+    validate_change_control!(lower, attrs, file, line, events)
 
     attrs
-    |> validate_draft_attrs!(tag, file)
+    |> validate_draft_attrs!(lower, file)
     |> native_loop_key(file)
     |> adapt_liveview_attrs(file, events)
   end
@@ -335,6 +338,24 @@ defmodule LiveLift.Template do
           )
         end
 
+        if name == "image" and not in_svg? do
+          Diagnostic.error!(
+            "E064",
+            source_file,
+            node.line,
+            "HTML <#{tag}> is parsed as <img> by browsers; use <img> or render this markup inside <svg>"
+          )
+        end
+
+        if not in_svg? and name in @void_tags and children != [] do
+          Diagnostic.error!(
+            "E064",
+            source_file,
+            node.line,
+            "void HTML element <#{tag}> cannot have children; use a self-closing tag or render this markup in LiveView outside the LiveLift island"
+          )
+        end
+
         if name == "title" and not svg? and not Enum.all?(children, &plain_title_text?/1) do
           Diagnostic.error!(
             "E064",
@@ -344,13 +365,38 @@ defmodule LiveLift.Template do
           )
         end
 
-        if tag == "form" and events != nil do
+        if name == "textarea" and not svg? and Enum.any?(children, &rcdata_markup?/1) do
+          Diagnostic.error!(
+            "E064",
+            source_file,
+            node.line,
+            "HTML <#{tag}> does not support < inside static text; use &lt;, an Elixir expression, or render this markup in LiveView outside the LiveLift island"
+          )
+        end
+
+        if name == "table" and not svg? do
+          case Enum.find(children, &col_element?/1) do
+            %{tag: col_tag, line: col_line} = col ->
+              Diagnostic.error!(
+                "E064",
+                Map.get(col, :source_file, source_file),
+                col_line,
+                "HTML <#{col_tag}> directly inside <#{tag}> creates an implicit <colgroup> in browsers; wrap <col> in <colgroup> or render this markup in LiveView outside the LiveLift island"
+              )
+
+            nil ->
+              :ok
+          end
+        end
+
+        if name == "form" and events != nil do
           validate_expanded_form!(node, source_file, events)
         end
 
         child_svg? = svg? and name not in ~w(title desc)
         children = validate_expanded_elements!(children, file, events, child_svg?)
-        %{node | children: children} |> Map.delete(:source_file)
+        normalized_tag = if in_svg?, do: tag, else: name
+        %{node | tag: normalized_tag, children: children} |> Map.delete(:source_file)
 
       %{type: "component", module: module, line: line} when in_svg? ->
         Diagnostic.error!(
@@ -370,9 +416,15 @@ defmodule LiveLift.Template do
 
   defp exits_svg?(tag, _attrs), do: tag in @svg_exit_tags
 
-  # HTML title parses its contents as RCDATA, including would-be comments.
+  # HTML title and textarea parse their contents as RCDATA, including would-be comments.
   defp plain_title_text?(%{type: "text", value: value}), do: not String.contains?(value, "<")
   defp plain_title_text?(_node), do: false
+
+  defp rcdata_markup?(%{type: "text", value: value}), do: String.contains?(value, "<")
+  defp rcdata_markup?(_node), do: false
+
+  defp col_element?(%{type: "element", tag: tag}), do: String.downcase(tag, :ascii) == "col"
+  defp col_element?(_node), do: false
 
   defp validate_expanded_form!(node, file, events) do
     descendants = form_elements(node.children)
@@ -465,15 +517,21 @@ defmodule LiveLift.Template do
     end
   end
 
-  defp unsupported_form_control?(%{tag: "input", attrs: attrs}) do
-    Enum.any?(attrs, fn
-      %{name: "type", type: "static", value: type} -> unsupported_input_type?(type)
-      _ -> false
-    end)
-  end
+  defp unsupported_form_control?(%{tag: tag, attrs: attrs}) do
+    case String.downcase(tag, :ascii) do
+      "input" ->
+        Enum.any?(attrs, fn
+          %{name: "type", type: "static", value: type} -> unsupported_input_type?(type)
+          _ -> false
+        end)
 
-  defp unsupported_form_control?(%{tag: "select", attrs: attrs}),
-    do: Enum.any?(attrs, &(&1.name == "multiple"))
+      "select" ->
+        Enum.any?(attrs, &(&1.name == "multiple"))
+
+      _ ->
+        false
+    end
+  end
 
   defp unsupported_form_control?(_node), do: false
 
@@ -641,7 +699,9 @@ defmodule LiveLift.Template do
       )
     end
 
-    if String.downcase(tag) in @forbidden_tags do
+    lower = String.downcase(tag, :ascii)
+
+    if lower in @forbidden_tags do
       Diagnostic.error!(
         "E064",
         file,
@@ -659,16 +719,16 @@ defmodule LiveLift.Template do
       Diagnostic.error!("E060", file, meta.line, ":for requires :key and :key requires :for")
     end
 
-    if (directive.("$click") || directive.("$server")) && tag != "button" do
+    if (directive.("$click") || directive.("$server")) && lower != "button" do
       Diagnostic.error!("E063", file, meta.line, "click events require a native button")
     end
 
     if (directive.("$input") || directive.("$change")) &&
-         tag not in ~w(input select textarea form) do
+         lower not in ~w(input select textarea form) do
       Diagnostic.error!("E063", file, meta.line, "input events require a native form control")
     end
 
-    if directive.("$submit") && tag != "form" do
+    if directive.("$submit") && lower != "form" do
       Diagnostic.error!("E063", file, meta.line, "submit events require a form")
     end
 
@@ -679,15 +739,15 @@ defmodule LiveLift.Template do
 
     names = Enum.map(parsed_attrs, & &1.name)
 
-    if "checked" in names and tag != "input" do
+    if "checked" in names and lower != "input" do
       Diagnostic.error!("E061", file, meta.line, "checked is only supported on input")
     end
 
-    if "selected" in names and tag != "option" do
+    if "selected" in names and lower != "option" do
       Diagnostic.error!("E061", file, meta.line, "selected is only supported on option")
     end
 
-    if tag == "textarea" and
+    if lower == "textarea" and
          Enum.any?(children, fn child ->
            not match?({:text, _, _}, child) and not match?({:body_expr, _, _}, child)
          end) do
@@ -702,8 +762,9 @@ defmodule LiveLift.Template do
       type: "element",
       tag: tag,
       attrs: parsed_attrs,
-      children: children |> Enum.map(&convert_node(&1, file)) |> literal_leading_line_break(tag),
-      void: tag in @void_tags,
+      children:
+        children |> Enum.map(&convert_node(&1, file)) |> literal_leading_line_break(lower),
+      void: lower in @void_tags,
       line: meta.line,
       for: loop,
       key: key,
@@ -982,12 +1043,40 @@ defmodule LiveLift.Template do
 
   defp convert_attr({name, {:string, value, _}, meta}, file) do
     validate_phx_value_name!(name, file, meta.line)
+    lower_name = String.downcase(name, :ascii)
+
+    if lower_name == "phx-no-curly-interpolation" do
+      Diagnostic.error!(
+        "E061",
+        file,
+        meta.line,
+        "phx-no-curly-interpolation is outside the client template subset; use HTML entities for literal braces"
+      )
+    end
+
+    if unsupported_phx_attr?(lower_name) do
+      Diagnostic.error!(
+        "E063",
+        file,
+        meta.line,
+        "#{name} is not supported inside a LiveLift island; keep this LiveView binding outside the island"
+      )
+    end
+
+    if String.starts_with?(lower_name, "data-live-lift-") and name != "data-live-lift-draft" do
+      Diagnostic.error!(
+        "E061",
+        file,
+        meta.line,
+        "reserved data-live-lift-* attribute #{name} is managed by LiveLift; only data-live-lift-draft may be authored in templates"
+      )
+    end
 
     if Regex.match?(~r/^on[a-z]/i, name) do
       Diagnostic.error!("E064", file, meta.line, "unsafe client attribute: #{name}")
     end
 
-    url_name = String.downcase(name)
+    url_name = lower_name
 
     if url_name in ~w(href xlink:href src action formaction),
       do: validate_static_url!(url_name, value, file, meta.line)
@@ -1055,6 +1144,10 @@ defmodule LiveLift.Template do
           "unsupported client expression attribute: #{name}={#{source}}"
         )
     end
+  end
+
+  defp unsupported_phx_attr?(name) do
+    name in @unsupported_phx_attrs or String.starts_with?(name, @unsupported_phx_prefixes)
   end
 
   defp validate_phx_value_name!(name, file, line) do

@@ -2,8 +2,6 @@ defmodule LiveLift.Component do
   @moduledoc false
 
   alias LiveLift.Diagnostic
-
-  alias LiveLift.FloatWire
   alias LiveLift.Component.{ProcessTimer, TemplateSource, Timer}
 
   def on_definition(env, :def, :render, [_assigns], _guards, body) do
@@ -93,6 +91,15 @@ defmodule LiveLift.Component do
     end
 
     if guards == [] and match?([do: {:sigil_H, _, _}], body) do
+      unless plain_assigns_arg?(assigns_arg) do
+        Diagnostic.error!(
+          "E062",
+          env.file,
+          env.line,
+          "client function component .#{name} cannot pattern match on assigns; accept a plain assigns argument or move it to the server"
+        )
+      end
+
       Module.put_attribute(
         env.module,
         :live_lift_local_components,
@@ -247,6 +254,9 @@ defmodule LiveLift.Component do
       unquote_splicing(lifecycle)
 
       @doc false
+      def __live_lift_module_name__, do: unquote(inspect(env.module))
+
+      @doc false
       def __live_lift_client_actions__, do: unquote(Macro.escape(action_tuples))
 
       @doc false
@@ -277,7 +287,7 @@ defmodule LiveLift.Component do
 
         if LiveLift.Component.enabled?(__MODULE__) do
           state =
-            LiveLift.Component.state!(
+            LiveLift.Component.state_and_encode!(
               var!(assigns),
               __live_lift_component_fields__(),
               __live_lift_component_optional_fields__()
@@ -292,7 +302,7 @@ defmodule LiveLift.Component do
             )
             |> Phoenix.Component.assign(
               :live_lift_state_json,
-              state |> LiveLift.FloatWire.encode() |> Jason.encode!()
+              Jason.encode!(state)
             )
             |> Phoenix.Component.assign(
               :live_lift_revision,
@@ -309,7 +319,7 @@ defmodule LiveLift.Component do
             phx-hook="LiveLift"
             phx-update="ignore"
             data-live-lift-mode="component"
-            data-live-lift-module={inspect(__MODULE__)}
+            data-live-lift-module={__live_lift_module_name__()}
             data-live-lift-state={@live_lift_state_json}
             data-live-lift-server-fields="[]"
             data-live-lift-server-revision={@live_lift_revision}
@@ -346,6 +356,21 @@ defmodule LiveLift.Component do
       end
     end
   end
+
+  defp plain_assigns_arg?(
+         {:=, _,
+          [
+            {{:., _, [Phoenix.Component.Declarative, :__pattern__!]}, _, [_kind, {:_, _, _}]},
+            arg
+          ]}
+       ),
+       do: plain_assigns_arg?(arg)
+
+  defp plain_assigns_arg?({name, _, context})
+       when is_atom(name) and (is_atom(context) or is_nil(context)),
+       do: true
+
+  defp plain_assigns_arg?(_), do: false
 
   defp live_view?(module),
     do: Phoenix.LiveView in (Module.get_attribute(module, :behaviour) || [])
@@ -511,8 +536,52 @@ defmodule LiveLift.Component do
     fields = module.__live_lift_component_fields__()
 
     Timer.timers(next.assigns) != Timer.timers(previous.assigns) or
-      FloatWire.encode(Map.take(next.assigns, fields)) !==
-        FloatWire.encode(Map.take(previous.assigns, fields))
+      not projection_equal?(fields, next.assigns, previous.assigns)
+  end
+
+  defp projection_equal?([], _next_assigns, _prev_assigns), do: true
+
+  defp projection_equal?([field | rest], next_assigns, prev_assigns) do
+    case {Map.fetch(next_assigns, field), Map.fetch(prev_assigns, field)} do
+      {{:ok, a}, {:ok, b}} ->
+        strict_equal?(a, b) and projection_equal?(rest, next_assigns, prev_assigns)
+
+      {:error, :error} ->
+        projection_equal?(rest, next_assigns, prev_assigns)
+
+      _ ->
+        false
+    end
+  end
+
+  @doc false
+  def strict_equal?(a, b) when is_float(a) and is_float(b), do: <<a::float>> == <<b::float>>
+  def strict_equal?(a, b) when is_list(a) and is_list(b), do: strict_list_equal?(a, b)
+
+  def strict_equal?(a, b) when is_map(a) and is_map(b) do
+    map_size(a) == map_size(b) and strict_map_equal?(:maps.iterator(a), b)
+  end
+
+  def strict_equal?(a, b), do: a === b
+
+  defp strict_list_equal?([], []), do: true
+
+  defp strict_list_equal?([a | rest_a], [b | rest_b]),
+    do: strict_equal?(a, b) and strict_list_equal?(rest_a, rest_b)
+
+  defp strict_list_equal?(_, _), do: false
+
+  defp strict_map_equal?(iter, b) do
+    case :maps.next(iter) do
+      {key, val_a, next_iter} ->
+        case b do
+          %{^key => val_b} -> strict_equal?(val_a, val_b) and strict_map_equal?(next_iter, b)
+          _ -> false
+        end
+
+      :none ->
+        true
+    end
   end
 
   defp advance_revision(socket) do
@@ -777,15 +846,25 @@ defmodule LiveLift.Component do
 
   @doc false
   def state!(assigns, fields, optional \\ []) do
-    state =
-      Enum.reduce(fields, %{}, fn field, acc ->
-        case Map.fetch(assigns, field) do
-          {:ok, value} -> Map.put(acc, field, value)
-          :error -> if field in optional, do: acc, else: Map.fetch!(assigns, field)
-        end
-      end)
+    assigns
+    |> extract_state!(fields, optional)
+    |> LiveLift.State.validate!()
+  end
 
-    LiveLift.State.validate!(state)
+  @doc false
+  def state_and_encode!(assigns, fields, optional \\ []) do
+    assigns
+    |> extract_state!(fields, optional)
+    |> LiveLift.State.validate_and_encode!()
+  end
+
+  defp extract_state!(assigns, fields, optional) do
+    Enum.reduce(fields, %{}, fn field, acc ->
+      case Map.fetch(assigns, field) do
+        {:ok, value} -> Map.put(acc, field, value)
+        :error -> if field in optional, do: acc, else: Map.fetch!(assigns, field)
+      end
+    end)
   end
 
   @doc false
@@ -822,34 +901,38 @@ defmodule LiveLift.Component do
     if depth > 0 and map_size(params) == 0,
       do: raise(ArgumentError, "unsupported empty LiveLift event parameter map")
 
-    Enum.reduce(params, budget, fn {key, value}, {fields, bytes} ->
-      unless is_binary(key) and Regex.match?(~r/^[a-zA-Z_][a-zA-Z0-9_]*\z/, key) and
-               key not in ~w(__proto__ constructor prototype _live_lift_seq) do
-        raise ArgumentError, "unsafe LiveLift event parameter: #{inspect(key)}"
-      end
-
-      bytes = bytes + byte_size(key)
-
-      {fields, bytes} =
-        cond do
-          is_binary(value) and String.valid?(value) ->
-            {fields + 1, bytes + byte_size(value)}
-
-          is_map(value) and depth < 3 ->
-            validate_event_params!(value, depth + 1, {fields, bytes})
-
-          true ->
-            raise ArgumentError, "unsupported LiveLift event parameter: #{key}"
+    :maps.fold(
+      fn key, value, {fields, bytes} ->
+        unless is_binary(key) and LiveLift.State.valid_ascii_identifier?(key) and
+                 key not in ~w(__proto__ constructor prototype _live_lift_seq) do
+          raise ArgumentError, "unsafe LiveLift event parameter: #{inspect(key)}"
         end
 
-      if fields > 64,
-        do: raise(ArgumentError, "LiveLift event parameter limit exceeded")
+        bytes = bytes + byte_size(key)
 
-      if bytes > 65_536,
-        do: raise(ArgumentError, "LiveLift event parameter size limit exceeded")
+        {fields, bytes} =
+          cond do
+            is_binary(value) and String.valid?(value) ->
+              {fields + 1, bytes + byte_size(value)}
 
-      {fields, bytes}
-    end)
+            is_map(value) and depth < 3 ->
+              validate_event_params!(value, depth + 1, {fields, bytes})
+
+            true ->
+              raise ArgumentError, "unsupported LiveLift event parameter: #{key}"
+          end
+
+        if fields > 64,
+          do: raise(ArgumentError, "LiveLift event parameter limit exceeded")
+
+        if bytes > 65_536,
+          do: raise(ArgumentError, "LiveLift event parameter size limit exceeded")
+
+        {fields, bytes}
+      end,
+      budget,
+      params
+    )
   end
 
   @doc false
@@ -863,8 +946,8 @@ defmodule LiveLift.Component do
       |> Phoenix.Component.assign(:__live_lift_revision, revision)
       |> Phoenix.Component.assign(:__live_lift_ack_seq, seq)
 
-    state = state!(socket.assigns, fields, optional)
-    reply = %{revision: revision, ack_seq: seq, state: LiveLift.FloatWire.encode(state)}
+    state = state_and_encode!(socket.assigns, fields, optional)
+    reply = %{revision: revision, ack_seq: seq, state: state}
     {:reply, with_timers(reply, socket), socket}
   end
 
@@ -874,12 +957,12 @@ defmodule LiveLift.Component do
 
   @doc false
   def acknowledge_duplicate(socket, fields, optional \\ []) do
-    state = state!(socket.assigns, fields, optional)
+    state = state_and_encode!(socket.assigns, fields, optional)
 
     reply = %{
       revision: Map.get(socket.assigns, :__live_lift_revision, 0),
       ack_seq: Map.get(socket.assigns, :__live_lift_ack_seq, 0),
-      state: LiveLift.FloatWire.encode(state)
+      state: state
     }
 
     {:reply, with_timers(reply, socket), socket}
@@ -895,8 +978,10 @@ defmodule LiveLift.Component do
   def sync_unmarked(result, previous, fields, optional \\ [])
 
   def sync_unmarked({:noreply, next} = result, previous, fields, optional) do
-    if LiveLift.FloatWire.encode(state!(next.assigns, fields, optional)) ==
-         LiveLift.FloatWire.encode(state!(previous.assigns, fields, optional)) do
+    next_state = state!(next.assigns, fields, optional)
+    previous_state = state!(previous.assigns, fields, optional)
+
+    if strict_equal?(next_state, previous_state) do
       result
     else
       revision = Map.get(next.assigns, :__live_lift_revision, 0) + 1

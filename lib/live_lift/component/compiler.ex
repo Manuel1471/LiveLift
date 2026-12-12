@@ -95,12 +95,13 @@ defmodule LiveLift.Component.Compiler do
   end
 
   defp update_to_state!(
-         {:assign_new, meta, [source, field, {:fn, _, [{:->, _, [[], fallback]}]}]},
+         {:assign_new, meta, [source, field, {:fn, _, [{:->, _, [[], fallback]}]}]} = call,
          socket_arg,
          file,
          line
        )
        when is_atom(field) do
+    validate_assign_key!(field, :assign_new, file, source_line(call, line))
     state = state_source!(source, socket_arg, file, line)
     fallback = rewrite_original_socket_assigns(fallback, socket_arg)
     {:__live_lift_assign_new__, meta, [state, field, fallback]}
@@ -116,17 +117,20 @@ defmodule LiveLift.Component.Compiler do
   end
 
   defp update_to_state!(
-         {:update, meta, [source, field, {:&, _, [expression]}]},
+         {:update, meta, [source, field, {:&, _, [expression]}]} = call,
          socket_arg,
          file,
          line
        )
        when is_atom(field) do
+    validate_assign_key!(field, :update, file, source_line(call, line))
     state = state_source!(source, socket_arg, file, line)
     replacement = {{:., [], [state, field]}, [], []}
 
     expression =
-      Macro.prewalk(expression, fn
+      expression
+      |> rewrite_original_socket_assigns(socket_arg)
+      |> Macro.prewalk(fn
         {:&, _, [1]} -> replacement
         other -> other
       end)
@@ -135,12 +139,13 @@ defmodule LiveLift.Component.Compiler do
   end
 
   defp update_to_state!(
-         {:assign, meta, [source, field, expression]},
+         {:assign, meta, [source, field, expression]} = call,
          {socket_name, _, _} = socket_arg,
          file,
          line
        )
        when is_atom(field) do
+    validate_assign_key!(field, :assign, file, source_line(call, line))
     state = state_source!(source, socket_arg, file, line)
 
     expression = rewrite_original_socket_assigns(expression, {socket_name, [], nil})
@@ -184,6 +189,17 @@ defmodule LiveLift.Component.Compiler do
       source_line(update, line),
       "@client supports assign/3, literal assign/2 and update/3; move other handlers to the server"
     )
+  end
+
+  defp validate_assign_key!(field, operation, file, line) do
+    unless batch_key?(field) do
+      Diagnostic.error!(
+        "E055",
+        file,
+        line,
+        "@client #{operation}/3 requires a safe, non-reserved atom key; keep reserved LiveView or LiveLift assigns on the server"
+      )
+    end
   end
 
   defp batch_key?(key) when key in @reserved_batch_keys, do: false
@@ -243,23 +259,94 @@ defmodule LiveLift.Component.Compiler do
 
       indices = bindings |> Enum.with_index() |> Map.new(fn {{name, _}, i} -> {name, i} end)
 
-      body =
-        Macro.prewalk(body, fn
-          {name, _, context} = node when is_atom(name) and is_atom(context) ->
-            case Map.fetch(indices, name) do
-              {:ok, index} -> {:__live_lift_bound_param__, [], [index]}
-              :error -> node
-            end
-
-          node ->
-            node
-        end)
+      body = rewrite_bound_params(body, indices)
 
       {{:__live_lift_bind_params__, [line: source_line(body, nil)], [reads, body]}, true}
     end
   end
 
   defp rewrite_params(body, _params), do: {body, false}
+
+  defp rewrite_bound_params(ast, indices) when map_size(indices) == 0, do: ast
+
+  defp rewrite_bound_params({:fn, meta, clauses}, indices) when is_list(clauses) do
+    {:fn, meta, Enum.map(clauses, &rewrite_clause(&1, indices))}
+  end
+
+  defp rewrite_bound_params({:case, meta, [subject, [do: clauses]]}, indices)
+       when is_list(clauses) do
+    {:case, meta,
+     [
+       rewrite_bound_params(subject, indices),
+       [do: Enum.map(clauses, &rewrite_clause(&1, indices))]
+     ]}
+  end
+
+  defp rewrite_bound_params({name, _, context} = node, indices)
+       when is_atom(name) and is_atom(context) do
+    case Map.fetch(indices, name) do
+      {:ok, index} -> {:__live_lift_bound_param__, [], [index]}
+      :error -> node
+    end
+  end
+
+  defp rewrite_bound_params({form, meta, args}, indices) when is_list(args) do
+    {rewrite_bound_params(form, indices), meta,
+     Enum.map(args, &rewrite_bound_params(&1, indices))}
+  end
+
+  defp rewrite_bound_params({left, right}, indices) do
+    {rewrite_bound_params(left, indices), rewrite_bound_params(right, indices)}
+  end
+
+  defp rewrite_bound_params(list, indices) when is_list(list) do
+    Enum.map(list, &rewrite_bound_params(&1, indices))
+  end
+
+  defp rewrite_bound_params(other, _indices), do: other
+
+  defp rewrite_clause({:->, meta, [[{:when, guard_meta, args}], clause_body]}, indices)
+       when is_list(args) and length(args) >= 2 do
+    {patterns, [guard]} = Enum.split(args, -1)
+    inner_indices = Map.drop(indices, pattern_variables(patterns))
+
+    {:->, meta,
+     [
+       [{:when, guard_meta, patterns ++ [rewrite_bound_params(guard, inner_indices)]}],
+       rewrite_bound_params(clause_body, inner_indices)
+     ]}
+  end
+
+  defp rewrite_clause({:->, meta, [patterns, clause_body]}, indices) when is_list(patterns) do
+    inner_indices = Map.drop(indices, pattern_variables(patterns))
+    {:->, meta, [patterns, rewrite_bound_params(clause_body, inner_indices)]}
+  end
+
+  defp rewrite_clause(other, indices), do: rewrite_bound_params(other, indices)
+
+  defp pattern_variables({:^, _, [_]}), do: []
+  defp pattern_variables({:_, _, context}) when is_atom(context), do: []
+  defp pattern_variables({name, _, context}) when is_atom(name) and is_atom(context), do: [name]
+
+  defp pattern_variables({:=, _, [left, right]}),
+    do: pattern_variables(left) ++ pattern_variables(right)
+
+  defp pattern_variables({:|, _, [head, tail]}),
+    do: pattern_variables(head) ++ pattern_variables(tail)
+
+  defp pattern_variables({:%{}, _, entries}) when is_list(entries),
+    do: Enum.flat_map(entries, fn {_key, value} -> pattern_variables(value) end)
+
+  defp pattern_variables({:{}, _, items}) when is_list(items),
+    do: Enum.flat_map(items, &pattern_variables/1)
+
+  defp pattern_variables({left, right}),
+    do: pattern_variables(left) ++ pattern_variables(right)
+
+  defp pattern_variables(list) when is_list(list),
+    do: Enum.flat_map(list, &pattern_variables/1)
+
+  defp pattern_variables(_other), do: []
 
   defp params_path({var, _, context}, name)
        when var == name and (is_atom(context) or is_nil(context)),

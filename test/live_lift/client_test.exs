@@ -149,6 +149,43 @@ defmodule LiveLift.ClientTest do
     )
   end
 
+  defmodule TreeShakeRichActions do
+    use LiveLift.Client
+
+    defclient(
+      transform(state),
+      do: %{
+        parts: String.split(state.text, ","),
+        sorted: Enum.sort_by(state.items, fn item -> item.rank end),
+        tag:
+          case state.kind do
+            "a" -> "alpha"
+            other -> other
+          end
+      }
+    )
+  end
+
+  defmodule ReservedWordsActions do
+    use LiveLift.Client
+
+    defclient(
+      delete(state),
+      do: %{
+        mapped: Enum.map(state.items, fn class -> %{class: class, default: class + 1} end),
+        reduced: Enum.reduce(state.items, 0, fn default, return -> default + return end),
+        indexed: Enum.with_index(state.items, fn new, switch -> %{new: new, switch: switch} end),
+        found: Enum.find(state.items, fn delete -> delete == 2 end),
+        replaced: String.replace(state.text, "a", fn eval -> eval <> "!" end),
+        matched:
+          case state.box do
+            %{class: class, default: default} -> class + default
+            arguments -> arguments
+          end
+      }
+    )
+  end
+
   test "defines normal Elixir functions and compiles their expressions" do
     assert CounterActions.increment(10) == 11
     assert CounterActions.decrement(10) == 9
@@ -425,6 +462,72 @@ defmodule LiveLift.ClientTest do
           "\nconsole.log(JSON.stringify(actions[#{Jason.encode!(action)}](#{Jason.encode!(state)})));"
 
       {output, 0} = System.cmd("node", ["--input-type=module", "--eval", source])
+      assert Jason.decode!(output) == Jason.decode!(Jason.encode!(expected))
+    end
+  end
+
+  test "tree-shakes unused helpers in compiled modules and registries while keeping transitive dependencies" do
+    counter_js = Compiler.compile_module(CounterActions)
+    assert counter_js =~ "function __liveLiftArithmetic("
+    assert counter_js =~ "function __liveLiftInt("
+    assert counter_js =~ "function __liveLiftGet("
+    refute counter_js =~ "function __liveLiftSplit("
+    refute counter_js =~ "function __liveLiftReplace("
+    refute counter_js =~ "function __liveLiftSortBy("
+    refute counter_js =~ "function __liveLiftTermCompare("
+    refute counter_js =~ "function __liveLiftMatch("
+    refute counter_js =~ "function __liveLiftUniq("
+    refute counter_js =~ "let __liveLiftGraphemes;"
+
+    registry_js = Compiler.compile_registry([TemplatedActions])
+    assert registry_js =~ "function __liveLiftArithmetic("
+    refute registry_js =~ "function __liveLiftSplit("
+    refute registry_js =~ "function __liveLiftSortBy("
+    refute registry_js =~ "function __liveLiftReplace("
+
+    rich_js = Compiler.compile_module(TreeShakeRichActions)
+    assert rich_js =~ "function __liveLiftSplit("
+    assert rich_js =~ "function* __liveLiftSplitPositions("
+    assert rich_js =~ "function __liveLiftSplitFromMatches("
+    assert rich_js =~ "let __liveLiftGraphemes;"
+    assert rich_js =~ "function __liveLiftSortBy("
+    assert rich_js =~ "function __liveLiftTermCompare("
+    assert rich_js =~ "function __liveLiftTermRank("
+    assert rich_js =~ "function __liveLiftStringCompare("
+    assert rich_js =~ "function __liveLiftMatch("
+    assert rich_js =~ "function __liveLiftCaseFailure("
+    refute rich_js =~ "function __liveLiftReplace("
+    refute rich_js =~ "function __liveLiftUniq("
+    assert byte_size(counter_js) < byte_size(rich_js)
+
+    state = %{
+      text: "b,a,c",
+      items: [%{rank: 2, id: "second"}, %{rank: 1, id: "first"}],
+      kind: "a"
+    }
+
+    expected = TreeShakeRichActions.transform(state)
+
+    script =
+      rich_js <>
+        "\nconsole.log(JSON.stringify(actions.transform(#{Jason.encode!(state)})));"
+
+    {output, 0} = System.cmd("node", ["--input-type=module", "--eval", script])
+    assert Jason.decode!(output) == Jason.decode!(Jason.encode!(expected))
+  end
+
+  test "JavaScript reserved words as Elixir callback and case variables compile to valid JS with parity" do
+    compiled = Compiler.compile_module(ReservedWordsActions)
+
+    for box <- [%{class: 10, default: 5}, 42] do
+      state = %{items: [1, 2, 3], text: "aba", box: box}
+      expected = ReservedWordsActions.delete(state)
+
+      script =
+        compiled <>
+          "\nconsole.log(JSON.stringify(actions.delete(#{Jason.encode!(state)})));"
+
+      {output, 0} = System.cmd("node", ["--input-type=module", "--eval", script])
       assert Jason.decode!(output) == Jason.decode!(Jason.encode!(expected))
     end
   end
