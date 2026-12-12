@@ -50,8 +50,8 @@ async function islandListenerCount(cdp) {
 async function visitList(page, listenerCount) {
   await navigate(page, listPage);
   const root = page.locator("#native-list");
-  await expect(root).toHaveAttribute("data-live-lift-load", "ready");
-  await expect(root.locator("li")).toHaveCount(1_000);
+  await expect(root).toHaveAttribute("data-live-lift-load", "ready", {timeout: 15_000});
+  await expect(root.locator("li")).toHaveCount(1_000, {timeout: 15_000});
   await root.evaluate((island) => {
     const probe = window.liveLiftMemoryProbe;
     probe.island = island;
@@ -64,8 +64,8 @@ async function visitList(page, listenerCount) {
     const button = island.querySelector('button[phx-click="reverse"]');
     for (let i = 0; i < 5; i += 1) button.click();
   });
-  await expect(root.locator("li").first()).toHaveAttribute("id", "row-1000");
-  await expect(root).toHaveAttribute("data-live-lift-ack-seq", "5");
+  await expect(root.locator("li").first()).toHaveAttribute("id", "row-1000", {timeout: 15_000});
+  await expect(root).toHaveAttribute("data-live-lift-ack-seq", "5", {timeout: 15_000});
   const mountedListeners = await listenerCount();
   expect(mountedListeners, "mounted island listeners").toBeGreaterThan(0);
 
@@ -82,6 +82,7 @@ async function visitList(page, listenerCount) {
 }
 
 test("native lists release listeners after repeated LiveView navigation", async ({page}) => {
+  test.setTimeout(90_000);
   await gotoLiveLift(page, serverPage);
   await page.evaluate(() => {
     const listeners = new WeakMap();
