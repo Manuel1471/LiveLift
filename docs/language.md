@@ -10,6 +10,8 @@ nested `params["name"]` reads, and supported chains of `assign/2`, `assign/3`,
 synchronous transient display state. Unsupported syntax raises an error
 with a source location. See [the component guide](native-livecomponent.md).
 
+### Socket updates and local helpers
+
 Native `assign/2` takes a literal keyword list or map, for example
 `assign(socket, open: true, label: "Ready")`. Use distinct, safe atom
 keys and values from the supported expression subset. A batch can
@@ -39,6 +41,9 @@ field and a zero-argument callback. The initial client state may omit that
 field; an existing value, including `nil`, is preserved without evaluating
 the callback. The callback may read the original `socket.assigns` and must
 use supported client expressions. One-argument callbacks stay on the server.
+
+### Attributes, comments, and keyed loops
+
 The native template path also accepts expression attributes for `class`,
 `title`, `aria-label`, `value`, and `id`; class lists can use `&&` for conditional
 entries. `nil` and `false` scalar attributes are omitted, as in HEEx.
@@ -55,12 +60,17 @@ instead of `@click` in an opted-in template.
 Use `<%!-- comment --%>` between elements or within text. Phoenix and
 LiveLift omit these comments from the rendered markup.
 Native `:for` uses the repeated element's `id={item.id}` as its stable key.
+LiveLift keys `:for` loops on `id={item.id}`, and `:key={item.id}` is
+compatible with LiveView 1.1+ keyed comprehensions.
 The ID must read a field of the loop item and evaluate to a unique string or
 safe integer. Lists without a stable item ID remain server only.
 Use an explicit `tbody` to define separate row groups. A table with direct
 `tr` children gets the implicit `tbody` the browser would create from
 Phoenix's initial HTML. The implicit section disappears when no direct
 rows are rendered.
+
+### SVG and special HTML elements
+
 Inline SVG icons and drawings keep their SVG element and attribute names
 during client updates. Template expression and attribute restrictions
 still apply inside SVG. Keep SVG animation and `foreignObject` on the
@@ -70,6 +80,9 @@ HTML elements with special parser modes, including `template`, `noscript`,
 HTML `title` also stays on the server; plain static title text and SVG
 `title` are supported. LiveLift reports `E064` with the source line when
 these boundaries are crossed.
+
+### Local function components
+
 Native `~H` may call a local function component (`<.badge label={@label} />`)
 defined in the same LiveComponent with one literal `~H` body and explicit
 props. Named props may end in `?` or `!`, as in `invalid?={@invalid}` in
@@ -83,6 +96,9 @@ make the call a native form control.
 Named slots, remote functions, default props omitted at the call site, and
 call-site directives are outside this subset and fail at build time. Encoded
 static prop strings require an Elixir string expression.
+
+### Forms, parameters, and `phx-debounce`
+
 `phx-value-id={item.id}` passes a scalar item value as a string event parameter;
 the parameter name must be safe and cannot be `_live_lift_seq`.
 Marked `phx-change` and `phx-submit` forms accept unique map field names up to
@@ -277,6 +293,8 @@ Try the native timer demo at `/native-timer` in the example app.
 
 ### General expressions
 
+#### Literals, control flow, `Enum`, and `Map`
+
 Marked handlers support safe integer, finite binary64 float, string, boolean, and `nil` literals;
 atom-keyed maps and lists; field reads; map updates (`%{state | count: ...}`);
 numeric `+`, `-`, `*`, integer-only `rem/2`, and numeric comparisons; `==`, `!=`;
@@ -308,6 +326,8 @@ counting `Map.keys/1` or `Map.values/1` with `length/1` or `Enum.count/1`;
 names from safe atom-keyed state maps. Bare projections are rejected because
 map iteration order is unspecified. Use an explicitly ordered list when the
 order of values matters. See the [map iteration spike](https://github.com/Manuel1471/LiveLift/blob/main/docs/map-iteration-spike.md).
+
+#### `List` and `String` operations
 
 `List.delete/2` removes the first exact match. This includes the distinction
 between integers and floats in nested lists and maps. `List.replace_at/3`
@@ -356,6 +376,9 @@ Unsupported calls fail at compile time. Integer-only browser arithmetic fails
 if it would leave JavaScript's safe integer range. Float results must remain finite. A
 float operand produces a float result, and `1 == 1.0` is true, including inside
 maps and lists. Map and list equality is structural.
+
+#### Sorting and `Enum` limits
+
 `Enum.sort_by/2` computes each key once and keeps the original order when
 keys compare equal. Sort keys may be any safe state value: numbers, `nil`,
 booleans, maps, lists, or strings. Their order follows Elixir term order for
@@ -379,6 +402,8 @@ and invokes the callback once per item, in order. The callback's two parameter
 names must differ. `Enum.with_index/1` and the integer-offset form of `/2`
 return tuples, which cannot cross LiveLift's state boundary; keep them on the
 server or use the callback form to return a map or another safe value.
+
+#### State limits and wire representation
 
 State and action results must be maps with safe atom keys. Values may be safe
 integers, finite binary64 floats, strings, booleans, `nil`, lists, or nested maps to a maximum depth

@@ -27,7 +27,12 @@ Initialize the fields on the server and prefer simple lists, maps and
 scalars. Use a durable unique ID per row, such as `id={row.id}` with
 `:key={row.id}`, so the browser can retain the focused input during reorder.
 
-Keep local display assigns separate from shared state. To persist a choice,
+Keep local display assigns separate from shared state. Because each
+`@client true` confirmation sends the island's projected snapshot over the
+WebSocket, large server-owned lists carry larger reply payloads than
+LiveView diffs (see the [WebSocket payload spike](https://github.com/Manuel1471/LiveLift/blob/main/docs/row-edit-websocket-spike.md)).
+Keep large server-owned lists in LiveView, or use `@client :local` for
+disposable previews and filters. To persist a choice,
 submit explicit values such as a row ID, then look it up and authorize the
 operation on the server. Account for repeated submissions at the persistence
 layer when a write needs idempotency. See the [state contract](sync.md) and

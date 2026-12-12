@@ -2,8 +2,33 @@
 
 ## Unreleased
 
+## 1.0.0
+
 ### Fixed
 
+- Preserve original `socket.assigns` reads inside `update/3` callbacks and
+  respect variable shadowing inside `fn` and `case` patterns when rewriting
+  map-pattern event parameters.
+- Reject literal `<` inside static `<textarea>` text and direct `<col>`
+  children inside `<table>` with `E064` across both parsers.
+- Preserve in-progress typing in `<input phx-debounce>` controls during
+  unrelated renders while still applying actual value changes.
+- Mangle JavaScript reserved words used as Elixir variable names in `@client`
+  handlers.
+- Reject reserved LiveView and LiveLift assign keys in `assign/3`, `update/3`,
+  and `assign_new/3` (`E055`).
+- Reject `<math>`, document-level tags, HTML `<image>`, void elements with
+  children (`E064`), unsupported static `phx-*` directives (`E063`),
+  user-authored `data-live-lift-*` attributes (`E061`), and local component
+  `assigns` pattern matching (`E062`), and normalize mixed-case HTML tags and
+  `<!doctype>` across both parsers.
+- Recover cleanly to the authoritative snapshot if pending action replay throws
+  during `applyAuthoritative`, guard `selectionStart`/`setSelectionRange` on
+  unsupported input types, and clean up draft and class-command
+  listeners/observers on unmount.
+- Preserve keyed rows, focus, and local component content when the first
+  client update crosses a conditional ancestor in server-rendered HEEx, or
+  when LiveView changes state during lazy view loading.
 - Reject HTML elements with special parsing that would produce different
   initial and client-rendered DOM, and dynamic HTML `title` contents, with a
   source-located `E064` diagnostic. SVG `title` remains supported.
@@ -32,6 +57,10 @@
 
 ### Performance
 
+- Emit only transitively referenced JavaScript helpers per compiled module
+  and registry (up to 87.9% smaller helper output on minimal modules).
+- Scope keyed `:for` DOM reuse lookups to the loop's parent container
+  instead of scanning the entire island.
 - Reduce browser allocations when validating client state and rendering
   keyed loops.
 

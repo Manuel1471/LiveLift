@@ -1,6 +1,6 @@
 # Native `@client` handler matrix
 
-This is the current experimental surface of a marked `handle_event/3`. An unmarked
+This is the LiveLift 1.0.0 opt-in handler surface for a marked `handle_event/3` (see [production limits](production-readiness.md)). An unmarked
 handler remains a normal LiveView server handler. `@client true` predicts and
 confirms via LiveView. `@client :local` uses the synchronous subset and runs
 only in the mounted browser, with separate write fields.
@@ -32,8 +32,8 @@ for unsupported forms are tested in `test/live_lift/component_test.exs`.
 The server remains the right place for unsupported forms today. Remove `@client true`
 from that handler; its `~H` and `phx-*` code continue to use LiveView. This
 matrix does not imply support for arbitrary Elixir, macros, structs, or
-processes. The phase 2 roadmap calls for broader support than this snapshot;
-the rejected cells remain tracked work.
+processes. Unsupported cells stay on LiveView in 1.0.0 and expand only when
+backed by parity tests and real-app demand.
 
 Before changing a server-only cell to supported, define its exact semantics in
 `language.md`, add Elixir/JavaScript parity cases including failures and limits,

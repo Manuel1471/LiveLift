@@ -1,15 +1,42 @@
 # Phase 7 — Independent review handoff
 
-The review baseline is `b01165cdecd2010d6cecbfdeb0e4b93a9ecc96cd`.
+The current review candidate is `191b842e5136977193f0b31eeb8e9b707ad59d26`.
 The handoff includes a source archive from that commit, a local Hex
 package built from the extracted archive, the commit ID, and SHA-256
 checksums. The signed public `0.1.0-rc.2` archive comes from `e84ef1b`.
 Both archives declare `0.1.0-rc.2`. Identify the review source by its commit
 and archive digest. [Public provenance](7-hex-release-policy.md#verified-public-release).
 
-## Updated local candidate after the Unicode boundary review
+## Current local candidate
 
-The current review candidate is `d77ddba7f4b9ea639f982a350e516d31c59b5d64`.
+Since `d77ddba`, this candidate adds event-parameter boundary regression
+coverage, preserves literal entities in static attributes, validates
+canonical float tags and the root state shape, and preserves Phoenix's
+newline handling in dynamic attributes and adjacent text bindings. The
+compiler also rejects incompatible HTML parse modes and HTML tags that
+would make the parser leave SVG foreign content. [Event parameters](7-event-parameter-boundaries.md) ·
+[Static attributes](../static-attribute-entity-spike.md) ·
+[Float wire format](../float-wire-canonical-spike.md) ·
+[Newline parity](../native-newline-parity-spike.md) ·
+[HTML parse modes](../raw-text-html-spike.md).
+
+On 2026-11-29, two clean extractions built byte-identical source and Hex
+archives on macOS 26.5.2 arm64 with Elixir 1.20.2, OTP 29.0.3 and Hex 2.5.1.
+Both manifests verified, and both source archives embedded the expected
+Git commit.
+
+| File | SHA-256 |
+| --- | --- |
+| `COMMIT` | `2e8c3ef07215c91c59b1e14b235569a1d80612809be5b8a7dbc0c11f6b7e240c` |
+| `source.tar.gz` | `b0f3c7acfd4a338a6b01b7cca0d0093050f441476082750560cc29552a560b86` |
+| `live_lift-review.tar` | `cc3f3504e6eef0e9119295082fc23079cba1445127199608f7d94c7c1aae7458` |
+
+The builds were local and this candidate remains unpublished. The phase 7
+gate remains open pending an independent review report.
+
+## Previous local candidate after the Unicode boundary review
+
+The previous review candidate was `d77ddba7f4b9ea639f982a350e516d31c59b5d64`.
 It includes strict Unicode and identifier validation in the browser,
 server, template compiler and generated action compiler. A code reviewer
 found an unsupported `isWellFormed()` dependency and a missed event
@@ -24,33 +51,38 @@ identical archives on macOS ARM64:
 | `source.tar.gz` | `19730651e37c613afe0f28ea178dedf02e39ff2f0567cedc28ef47bbc83a3e0c` |
 | `live_lift-review.tar` | `14526ae3400996f74be3104f8708d14221c16213970a5ffb9499aeb354e9009e` |
 
-This is a local review artifact, not the public Hex release. It does
-not count as an independent security audit or close the phase 7 review
-gate. The earlier baseline below remains available for comparison.
-
 ## Build and verify the handoff
 
 Run this from a Git checkout that contains the review commit.
 
 ```sh
-review_dir=$(mktemp -d)
-commit=d77ddba7f4b9ea639f982a350e516d31c59b5d64
-mkdir "$review_dir/source"
-git rev-parse --verify "$commit^{commit}" >"$review_dir/COMMIT"
-git archive --format=tar "$commit" >"$review_dir/source.tar"
-gzip -n "$review_dir/source.tar"
-tar -xzf "$review_dir/source.tar.gz" -C "$review_dir/source"
-(cd "$review_dir/source" && mix hex.build --output "$review_dir/live_lift-review.tar")
-(cd "$review_dir" && shasum -a 256 COMMIT source.tar.gz live_lift-review.tar >SHA256SUMS)
-printf '%s\n' "$review_dir"
+set -eu
+handoff_dir=$(mktemp -d)
+commit=191b842e5136977193f0b31eeb8e9b707ad59d26
+for build in a b; do
+  review_dir="$handoff_dir/$build"
+  mkdir -p "$review_dir/source"
+  git rev-parse --verify "$commit^{commit}" >"$review_dir/COMMIT"
+  git archive --format=tar "$commit" >"$review_dir/source.tar"
+  gzip -n "$review_dir/source.tar"
+  tar -xzf "$review_dir/source.tar.gz" -C "$review_dir/source"
+  (cd "$review_dir/source" && mix hex.build --output "$review_dir/live_lift-review.tar")
+  (cd "$review_dir" && shasum -a 256 COMMIT source.tar.gz live_lift-review.tar >SHA256SUMS)
+  (cd "$review_dir" && shasum -a 256 -c SHA256SUMS)
+  test "$(gzip -dc "$review_dir/source.tar.gz" | git get-tar-commit-id)" = "$commit"
+done
+for file in COMMIT source.tar.gz live_lift-review.tar SHA256SUMS; do
+  cmp "$handoff_dir/a/$file" "$handoff_dir/b/$file"
+done
+printf '%s\n' "$handoff_dir/a"
 ```
 
 The handoff consists of `COMMIT`, `source.tar.gz`, `live_lift-review.tar`,
 and `SHA256SUMS`. From the directory containing those files, check
 their integrity and compare the commit embedded in the source archive
 with the supplied commit and the Git revision above.
-To reproduce the older baseline, set `commit` to
-`b01165cdecd2010d6cecbfdeb0e4b93a9ecc96cd` instead.
+To reproduce an older baseline, set `commit` to the Git revision
+recorded for that baseline.
 
 ```sh
 shasum -a 256 -c SHA256SUMS

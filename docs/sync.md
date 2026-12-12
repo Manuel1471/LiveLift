@@ -32,7 +32,12 @@ the server applies the increment to 7 and confirms 8. The browser displays 8
 after reconciliation.
 
 LiveLift manages the revision and sequence. Keep your usual `phx-*` event
-bindings and handle the application parameters as usual. After reconnect,
+bindings and handle the application parameters as usual. Because every
+`@client true` confirmation replies with the island's projected snapshot,
+large lists increase WebSocket payload size compared to LiveView diffs (see
+the [WebSocket payload spike](https://github.com/Manuel1471/LiveLift/blob/main/docs/row-edit-websocket-spike.md));
+keep large server-owned lists in LiveView or use `@client :local` for
+disposable previews and filters. After reconnect,
 the hook uses a server snapshot to recover pending optimistic actions.
 The offline queue is bounded and lives in memory. Treat confirmed
 persistence as an explicit server operation. See the

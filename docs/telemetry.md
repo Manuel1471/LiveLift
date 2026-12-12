@@ -2,7 +2,7 @@
 
 ## Existing LiveLift wrapper
 
-An opted-in LiveComponent emits one server-side `[:live_lift, :component, :event]`
+An opted-in LiveView or LiveComponent emits one server-side `[:live_lift, :component, :event]`
 measurement for every event handled by the LiveLift wrapper. Its measurements
 contain `duration` in native monotonic time units. Metadata contains
 `component`, `event`, `marked?`, and `outcome` (`:ok`, `:duplicate`, `:gap`, or `:error`).

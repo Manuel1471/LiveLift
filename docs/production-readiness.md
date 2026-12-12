@@ -22,11 +22,15 @@
   their next synchronized marked event receives the disabled reply. The [security model](security.md) documents the trust
   boundary and internal XSS review.
 - **Performance.** CI checks the shared hook against the current 10,000-byte budget.
-  With the offline expiry notice it measured 8,192 bytes gzip on macOS
-  and Linux. The [expiry check](https://github.com/Manuel1471/LiveLift/blob/main/docs/offline-expiry-browser-spike.md)
-  covers reconnect behavior and the size measurement. The
+  On 2026-12-11 (local `1.0.0` preparation on macOS arm64, Elixir 1.20.2 / OTP 29,
+  Node v26.5.0) it measured 8,877 bytes gzip, leaving 1,123 bytes under the cap.
+  In the same pass, `python3 bench/island_bundle.py` measured 66,766 gzip bytes
+  eager and 56,167 gzip bytes split across 10 deferred chunks, and transitive
+  `@helpers` tree-shaking reduced minimal native `Counter` helper output from
+  18,996 to 2,303 bytes (-87.9%). The [expiry check](https://github.com/Manuel1471/LiveLift/blob/main/docs/offline-expiry-browser-spike.md)
+  covers reconnect behavior. The
   [runtime size check](https://github.com/Manuel1471/LiveLift/blob/main/docs/progress/7-runtime-budget.md)
-  records the toolchain and reproduction command. The [native event measurements](https://github.com/Manuel1471/LiveLift/blob/main/docs/progress/6-event-telemetry.md)
+  records the toolchain, history, and reproduction command. The [native event measurements](https://github.com/Manuel1471/LiveLift/blob/main/docs/progress/6-event-telemetry.md)
   record server cost and browser latency for the measured fixture.
   The [snapshot measurement](https://github.com/Manuel1471/LiveLift/blob/main/docs/progress/unchanged-snapshot-optimization.md)
   covers browser CPU for duplicate revisions. The local-action demo checks
@@ -90,12 +94,22 @@ LiveLift disabled for the demo.
 | --- | --- |
 | Public API frozen for a LiveView cycle | Record the baseline LiveLift commit, the public surface being frozen, and the LiveView releases covered. |
 | Zero parity differences | Run the Elixir and generated JavaScript harness on the proposed release. Record the SHA and test outcomes. |
-| Two applications in production | Collect the deployment results described below for two independent apps. |
-| Independent review | Record a security audit or a cross-review against the release candidate and resolve its findings. |
+| Two applications in production | **Waived by maintainer on 2026-12-11** for local `1.0.0` preparation. Pilot reporting instructions below remain available for adopters. |
+| Independent review | Record a security audit or a cross-review against the release candidate and resolve its findings. (External third-party audit not executed locally.) |
 | Documentation for LiveView developers | Have developers install and reverse an opt-in using the published guide. Record unclear steps and their corrections. |
 
+On 2026-12-11, `1.0.0` was prepared locally (`mix.exs`, `assets/package.json`,
+`CHANGELOG.md`, and `docs/phoenix-integration.md` updated to `1.0.0`) after the
+maintainer explicitly waived the two-production-pilot-applications requirement.
+Local verification on macOS arm64 (Elixir 1.20.2 / OTP 29, Node v26.5.0) passed:
+194 Mix tests with the default parser and 194 with `LIVE_LIFT_FORCE_TEMPLATE_FALLBACK=1`,
+46/46 runtime tests in `assets`, 9 demo Mix tests and 57 demo parity cases across
+10 modules, and 318 Playwright E2E tests (36 opt-in benchmarks skipped, 0 failed)
+across Chromium, Firefox, and WebKit. External and human-only checks remain not
+executed locally: manual screen-reader / assistive-technology session, external
+third-party security audit, and the hosted scheduled LiveView `main` cron run.
+
 The Phase 7 provenance check passed for the public `0.1.0-rc.2` Hex archive.
-Manual assistive technology testing and the remaining HEEx fuzzing are open.
 [Release verification](https://github.com/Manuel1471/LiveLift/blob/main/docs/progress/7-hex-release-policy.md#verified-public-release).
 The [release policy](https://github.com/Manuel1471/LiveLift/blob/main/docs/release.md)
 covers versioning, deprecations, and the public verification commands.
@@ -130,9 +144,9 @@ covers versioning, deprecations, and the public verification commands.
 4. **Send a redacted summary.** Use the
    [pilot report form](https://github.com/Manuel1471/LiveLift/issues/new?template=liveview-pilot.yml)
    with aggregate timings and counts. Keep event parameters, state, user
-   identifiers and private logs out of the report. Staging reports help
-   improve the integration. The 1.0 gate requires deployments in two
-   independent production apps.
+   identifiers and private logs out of the report. Staging and production
+   pilot reports remain welcome to build real-world evidence, though the
+   maintainer waived the two-production-app gate for 1.0.0 on 2026-12-11.
 
 The [roadmap](https://github.com/Manuel1471/LiveLift/blob/main/ROADMAP.md) tracks the gates in order.
 

@@ -1,6 +1,6 @@
 {
   "name": "live-lift-assets",
-  "version": "0.1.0-rc.2",
+  "version": "1.0.0",
   "private": true,
   "description": "Browser runtime for the LiveLift Phoenix LiveView integration",
   "license": "MIT",
@@ -10,7 +10,12 @@
     "directory": "assets"
   },
   "type": "module",
-  "files": ["dist/runtime.js", "dist/LICENSE", "js/live_lift/client_hook.js", "js/live_lift/client_hook.d.ts"],
+  "files": [
+    "dist/runtime.js",
+    "dist/LICENSE",
+    "js/live_lift/client_hook.js",
+    "js/live_lift/client_hook.d.ts"
+  ],
   "types": "./js/live_lift/client_hook.d.ts",
   "exports": {
     ".": {

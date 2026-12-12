@@ -3,7 +3,7 @@
 For a full workflow, see the [verified migration diff](liveview-migration-diff.md)
 from audit through CI and asset generation.
 
-The experimental component path keeps the original LiveView render and event
+The LiveLift 1.0.0 opt-in component path (see [production limits](production-readiness.md)) keeps the original LiveView render and event
 handler. Start with a normal stateful component:
 
 ```elixir
@@ -141,75 +141,92 @@ prove parity for every input or replace browser tests.
 
 ## Supported handlers and templates
 
-Keep the literal `~H` in `render/1` or use the colocated `.html.heex` file
-Phoenix finds automatically. For example, `MyAppWeb.CounterComponent`
-uses `counter_component.html.heex` next to its Elixir module when it has
-no explicit `render/1`. Phoenix renders that file on the server, and
-LiveLift compiles the same source for the browser.
+Unsupported forms fail during compilation with a source location and a
+suggestion to keep that handler on the server.
 
-For synchronous updates, write a marked
-`handle_event/3` whose body returns `{:noreply, socket}` after one or more
-`assign/3`, literal `assign/2` or `update/3` operations. The expression must fit the
-[client language subset](language.md). Marked handlers can read string
-keys with `params["name"]`, `Map.get(params, "name")`, or nested paths such as
-`params["profile"]["note"]`. They may call local `defp` functions with several
-unguarded clauses, even when defined below the handler. For example,
-`assign(socket, :label, label(socket.assigns.count))` can call
-`defp label(0), do: "Empty"` and `defp label(count), do: Integer.to_string(count)`.
-Recursion and guards remain on the server. The template supports
-static `phx-click`, `phx-change`, `phx-submit`, `phx-value-*`, and
-`phx-target={@myself}`. Native expression attributes `class={@tone}`,
-`title={@title}`, `aria-label={@label}`, `value={@value}`, and `id={item.id}` are supported.
-For a native `:for={item <- @items}`, put a stable `id={item.id}` on the repeated
-element. LiveLift uses that ordinary HTML ID as its client key; it preserves
-the server-rendered row and its focused input when an unchanged item moves.
-The demo's `move_to_top` handler is app code built from `Enum.filter/2`,
-`Enum.reject/2`, and `++`; repeated moves can produce any row order. It keeps
-the focused input node when that row moves.
-Local presentation function components are accepted when they return a literal
-`~H` template and receive explicit props. They use ordinary `attr` declarations.
-For example, the demo defines `<.move_button row_id={item.id} myself={@myself} />`
-inside a keyed row; the button's `phx-click` still invokes the parent's marked
-handler. A local component may use a prop in `:if`, text, or supported
-attributes. Call-site directives, remote function components, and
-multiple function clauses fail at compilation with a source location. Use an
-Elixir expression such as `label={"A & B"}` for a prop containing an encoded
-HTML entity; encoded static prop strings are rejected to avoid double escaping.
-The default slot works through `{render_slot(@inner_block)}` once per local
-function component. The demo's `<.feedback>` wraps its validation message this
-way. Slot content keeps the caller's assigns and may contain other local
-components. Named slots and repeated rendering of the default slot remain
-server only.
-Missing, duplicate, or invalid IDs fail instead of falling back to index keys.
-`class={["base", @active && "active"]}` also works, including `false` and
-`nil` values. Dynamic URLs and other expression attributes remain server only.
-A handler may bind params with
-`%{"name" => name}` or `%{"profile" => %{"note" => note}}` and chain `socket |> assign(...) |> update(...)` operations.
-Direct nested `assign/update` calls are also accepted. Other LiveView features remain
-server only. Unsupported
-forms fail during compilation with a source location and a suggestion to keep
-that handler on the server.
-`assign_new(socket, :draft, fn -> socket.assigns.prefix <> " draft" end)` also
-works in a marked handler. A field absent on the first render is omitted from
-the client snapshot, then added by the click; an existing field is kept, even
-when its value is `nil`. The demo shows this at `/native-optional`. The callback
-must take no arguments and use the supported client expression subset.
-Marked forms accept unique, safe map names such as `profile[note]`, with at most
-four segments. Arrays (`items[]`), conflicting names (`profile` alongside
-`profile[note]`), dynamic names, checkbox, radio and file
-change events remain server only until their value semantics are covered.
-For a marked `phx-change`, put `phx-debounce="300"` on its input or textarea
-to delay both prediction and server delivery by 300 ms after the latest input.
-`phx-debounce="blur"` waits until the control loses focus; an empty value uses
-LiveView's 300 ms default. Blurring a timed control sends its latest value
-immediately. Submitting its form cancels a pending change and sends the submit
-with current form values. Other debounce values and placements fail at compile
-time with a source location.
-The demo's native form uses `phx-change="validate"` and `phx-submit="save"` on
-the same form. Both handlers read `params["profile"]["note"]`; the change
-handler shows a local error immediately and the save handler enforces the same
-three-grapheme minimum on the server. The browser keeps the input value and
-reconciles with the authoritative reply.
+### Colocated `.html.heex`
+
+- Keep a literal `~H` in `render/1` or use Phoenix's colocated `.html.heex`
+  file (for example, `MyAppWeb.CounterComponent` uses
+  `counter_component.html.heex` next to its Elixir module when it has no
+  explicit `render/1`). Phoenix renders that file on the server, and LiveLift
+  compiles the same source for the browser.
+- Templates support static `phx-click`, `phx-change`, `phx-submit`,
+  `phx-value-*`, and `phx-target={@myself}`.
+- Expression attributes `class={@tone}`, `title={@title}`,
+  `aria-label={@label}`, `value={@value}`, and `id={item.id}` are supported.
+  `class={["base", @active && "active"]}` also works, including `false` and
+  `nil` values. Dynamic URLs and other expression attributes remain server only.
+
+### Keyed `:for` lists
+
+- For a native `:for={item <- @items}`, put a stable `id={item.id}` on the
+  repeated element (`:key={item.id}` is compatible with LiveView 1.1+).
+- LiveLift uses that ordinary HTML ID as its client key; it preserves the
+  server-rendered row and its focused input when an unchanged item moves.
+- Missing, duplicate, or invalid IDs fail instead of falling back to index keys.
+- The demo's `move_to_top` handler is app code built from `Enum.filter/2`,
+  `Enum.reject/2`, and `++`; repeated moves can produce any row order while
+  keeping the focused input node when that row moves.
+
+### Local function components and default slot
+
+- Local presentation function components are accepted when they return a
+  literal `~H` template and receive explicit props with ordinary `attr`
+  declarations. For example, the demo defines
+  `<.move_button row_id={item.id} myself={@myself} />` inside a keyed row; the
+  button's `phx-click` still invokes the parent's marked handler.
+- A local component may use a prop in `:if`, text, or supported attributes.
+  Use an Elixir expression such as `label={"A & B"}` for a prop containing an
+  encoded HTML entity; encoded static prop strings are rejected to avoid double
+  escaping.
+- The default slot works through `{render_slot(@inner_block)}` once per local
+  function component (as in the demo's `<.feedback>`). Slot content keeps the
+  caller's assigns and may contain other local components.
+- Call-site directives, remote function components, multiple function clauses,
+  named slots, and repeated rendering of the default slot fail at compilation
+  with a source location and remain server only.
+
+### `assign_new/3` and `defp` helpers
+
+- For synchronous updates, write a marked `handle_event/3` returning
+  `{:noreply, socket}` after one or more `assign/3`, literal `assign/2`,
+  `update/3`, or `assign_new/3` operations (chained with `|>` or nested).
+  Expressions must fit the [client language subset](language.md).
+- Read string parameters with `params["name"]`, `Map.get(params, "name")`,
+  nested paths such as `params["profile"]["note"]`, or patterns such as
+  `%{"name" => name}` and `%{"profile" => %{"note" => note}}`.
+- Marked handlers may call local `defp` functions with several unguarded
+  clauses, even when defined below the handler (for example,
+  `assign(socket, :label, label(socket.assigns.count))` calling
+  `defp label(0), do: "Empty"` and
+  `defp label(count), do: Integer.to_string(count)`). Recursion and guards
+  remain on the server.
+- `assign_new(socket, :draft, fn -> socket.assigns.prefix <> " draft" end)`
+  works with a zero-argument callback in the client expression subset. A field
+  absent on the first render is omitted from the client snapshot and added by
+  the click; an existing field is kept, even when its value is `nil` (see
+  `/native-optional` in the demo).
+
+### Forms and `phx-debounce`
+
+- Marked forms accept unique, safe map names such as `profile[note]`, with at
+  most four segments. Arrays (`items[]`), conflicting names (`profile`
+  alongside `profile[note]`), dynamic names, checkbox, radio, and file change
+  events remain server only until their value semantics are covered.
+- For a marked `phx-change`, put `phx-debounce="300"` on its input or textarea
+  to delay both prediction and server delivery by 300 ms after the latest input.
+  `phx-debounce="blur"` waits until the control loses focus; an empty value uses
+  LiveView's 300 ms default. Blurring a timed control sends its latest value
+  immediately, and submitting its form cancels a pending change and sends the
+  submit with current form values. Other debounce values and placements fail at
+  compile time with a source location.
+- The demo's native form uses `phx-change="validate"` and `phx-submit="save"` on
+  the same form. Both handlers read `params["profile"]["note"]`; the change
+  handler shows a local error immediately and the save handler enforces the same
+  three-grapheme minimum on the server. The browser keeps the input value and
+  reconciles with the authoritative reply.
+
 ### Reconnect and offline actions
 
 The browser shares a 100-action limit between sent and offline actions.

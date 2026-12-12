@@ -29,8 +29,11 @@ scripts and an allowed LiveView WebSocket in Chromium, Firefox, and WebKit.
 Configure CSP and asset loading in the host application. See the
 [browser results](https://github.com/Manuel1471/LiveLift/blob/main/docs/progress/7-script-csp.md).
 
-The runtime uses `innerHTML` to decode entities in compiled literals and to
-initialize legacy string templates from the app's template registry. Native
+The runtime uses a plain-text fast-path when compiled static strings contain no
+`&` character, and uses `innerHTML` with an attribute-context wrapper
+(`<a id="...">`) in `client_hook.js` to decode entities in compiled static HTML
+attributes, as well as element-context `innerHTML` for compiled text literals
+and legacy string templates from the app's template registry. Native
 state bindings use DOM text and attribute operations. The test exercises
 script CSP. Trusted Types and policies for other resource types are outside
 its scope.
@@ -41,6 +44,15 @@ with HTML character references, control characters, `javascript:`, and
 `data:` are rejected at compilation. `base`, `link`, `meta`, `style`, SVG
 animation tags, and `xml:base` are also rejected. Dynamic URL attributes are not in the
 client template subset. Tests cover direct and encoded scheme attempts.
+
+The template compiler also rejects markup that breaks HTML/SVG parsing or
+client-hook boundaries: HTML elements with special parse modes or mismatched
+DOM semantics (`xmp`, `noembed`, `noframes`, `plaintext`, `noscript`,
+`listing`, `template`, `math`, `html`, `head`, `body`, `frameset`, and HTML
+`image`), void elements with children, dynamic HTML `title`, `foreignObject`,
+and HTML tags that force the parser out of SVG foreign content (`E064`);
+unsupported static `phx-*` directives (`E063`); and user-authored reserved
+`data-live-lift-*` attributes (`E061`).
 
 ## Resource and prototype-pollution limits
 
@@ -56,6 +68,11 @@ limits, rate limits, or application-level authorization.
 The browser rejects unpaired UTF-16 surrogates before prediction or event
 submission, matching Elixir's UTF-8 validation. Both sides require state
 and event parameter keys to end at the final ASCII identifier character.
+At compile time, `@client` handlers reject reserved LiveView and LiveLift
+assign keys (`E055`) across `assign/2`, `assign/3`, `update/3`, and
+`assign_new/3`. At runtime, the browser validates canonical float wire tags
+and requires the root island state to be a plain map, rejecting noncanonical
+float tags and tagged scalar root state.
 
 This is an internal review of the current subset, not an external security
 audit. A seeded corpus compiles 1,000 varied action expressions, checks that
@@ -64,4 +81,4 @@ generated action in Node. The native HEEx corpus compares both parser paths
 and the Elixir and JavaScript renderers over selected template forms. It also
 checks the diagnostics for rejected forms under generated nesting. See the
 [tested forms and commands](https://github.com/Manuel1471/LiveLift/blob/main/docs/progress/7-heex-fuzzing.md).
-The [production limits](production-readiness.md) describe the verification completed for this release candidate.
+The [production limits](production-readiness.md) describe the verification completed for LiveLift 1.0.0.

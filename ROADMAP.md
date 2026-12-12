@@ -25,6 +25,16 @@ archivo público de Hex contra el workflow y el commit de la publicación.
 [Notas de la candidata](CHANGELOG.md#010-rc2) ·
 [Evidencia de procedencia](docs/progress/7-hex-release-policy.md#verified-public-release).
 
+El 2026-12-11 se preparó localmente `1.0.0` (`mix.exs`, `assets/package.json`,
+`CHANGELOG.md` y `docs/phoenix-integration.md` actualizados a `1.0.0`) tras la
+dispensa explícita del mantenedor del requisito de dos aplicaciones piloto en
+producción. Las comprobaciones locales automatizadas pasaron (194 pruebas Mix
+por parser, 46/46 en `assets`, 9 pruebas y 57 casos de paridad en el demo, 318
+pruebas E2E en tres navegadores y 8.877 / 10.000 bytes gzip en el runtime). Las
+comprobaciones externas o humanas (sesión manual con lector de pantalla,
+auditoría externa de seguridad por terceros y ejecución programada alojada
+contra LiveView `main`) siguen sin ejecutarse localmente.
+
 Hex es el único canal de publicación del roadmap. `live_lift` incluye el
 runtime JavaScript que Mix integra en el build de assets de Phoenix.
 La instalación de LiveLift en una app Phoenix solo requiere la dependencia
@@ -62,7 +72,7 @@ evidencia local y las comprobaciones pendientes.
 | 5 | Cerrada | 5.1 a 5.4 verificadas y 225 pruebas en la regresión integral |
 | 6 | Cerrada | Migración, diagnóstico e instalación desde Hex verificados en otra app |
 | 7 | En curso | Verificar compatibilidad, seguridad y operación |
-| 1.0 | En espera de 7 | API congelada, paridad, revisión cruzada y dos apps reales |
+| 1.0 | Preparada localmente | Versión `1.0.0` preparada localmente; requisito de dos apps piloto dispensado por el mantenedor el 2026-12-11; comprobaciones externas/humanas no ejecutadas localmente |
 | 8 | Opcional, posterior a 1.0 | Decidir con datos de las apps piloto |
 
 ### Cola de la fase 5
@@ -684,6 +694,13 @@ Las comprobaciones locales posteriores se registran abajo sin cerrar estas
 puertas por sí solas. [Criterios de 1.0](#criterios-para-10) se evalúan después
 de la fase 7.
 
+**Decisión del mantenedor, 2026-11-29:** primero cerrar el alcance técnico
+previsto para 1.0 y las pruebas automatizadas. La sesión con lector de
+pantalla, la revisión independiente, la ejecución programada alojada y los
+pilotos en apps reales quedan pendientes de evidencia posterior. Este cambio
+de secuencia no los convierte en pruebas aprobadas ni declara lista la versión
+1.0.0. La fase 7 conserva sus puertas originales hasta registrar esa evidencia.
+
 - **Verificado:** Modelo de amenazas y revisión interna de los dos usos de
   `innerHTML`. Chromium, Firefox y WebKit cargaron los módulos bajo una CSP
   sin `unsafe-eval` ni scripts inline. Pasaron las acciones locales, las
@@ -723,6 +740,13 @@ de la fase 7.
   combinan listas anidadas y hermanas, slots, formularios y comandos.
   El DOM actualizado coincide con un render completo del mismo estado.
   [Evidencia de reconciliación](docs/progress/7-heex-fuzzing.md#composed-templates-and-state-transitions).
+- **Verificado localmente:** Una prueba de navegador compara el HTML inicial
+  de Phoenix y la primera actualización cliente de una sección `:if` con
+  filas `:for` keyed y componente local con props y slot. Los tres navegadores
+  conservan ambas filas, su identidad, foco y parámetros del evento.
+  Otra regresión retrasa la carga del módulo, reordena el estado en LiveView
+  y comprueba que la hidratación conserve las filas SSR y el foco.
+  [Spike de hidratación](docs/native-hydration-composition-spike.md).
 - **Verificado:** 640 comparaciones directas con el HTML que genera
   Phoenix para las mismas plantillas y estados, antes y después de
   actualizar el DOM desde LiveLift.
@@ -961,6 +985,52 @@ de la fase 7.
   para desarrollo y limpia los mapas de los assets públicos antes de
   que Phoenix genere el manifiesto de producción.
   [Evidencia](docs/progress/7-deployed-source-maps.md).
+- **Verificado localmente (2026-12-11):** Endurecimiento de compilador/HEEx
+  (mangling de palabras reservadas de JS en `@client`, claves reservadas
+  `E055` en `assign/2,3`, `update/3` y `assign_new/3`, rechazos `E064` para
+  `<math>`, etiquetas de documento, `<image>` HTML y elementos vacíos con
+  hijos, `E063` para `phx-*` estáticos no soportados, `E061` para
+  `data-live-lift-*`, `E062` para pattern matching sobre `assigns` en
+  componentes locales y normalización de etiquetas HTML con mayúsculas y
+  `<!doctype>` en ambos parsers) y fiabilidad/limpieza del runtime
+  (recuperación al snapshot autoritativo si falla el replay pendiente en
+  `applyAuthoritative`, guardas de `selectionStart`/`setSelectionRange` en
+  tipos de `input` sin soporte y limpieza de listeners/observers de
+  borradores y comandos de clase al desmontar). En macOS arm64 (Elixir
+  1.20.2 / OTP 29, Node v26.5.0): `mix format --check-formatted` y
+  `mix compile --warnings-as-errors` sin errores; 191 pruebas Mix con cada
+  parser (`mix test` y `LIVE_LIFT_FORCE_TEMPLATE_FALLBACK=1 mix test`);
+  44/44 pruebas del runtime (`assets`); 9 pruebas y 57 casos de paridad en
+  10 módulos del demo; `assets.build` y `assets.deploy` del demo correctos;
+  318 pruebas E2E aprobadas (36 benchmarks optativos omitidos, 0 fallos) y
+  12 pruebas E2E con assets desplegados en Chromium, Firefox y WebKit;
+  runtime compartido en 8.824 / 10.000 bytes gzip
+  (`python3 bench/runtime_budget.py examples/demo/_build/esbuild-darwin-arm64`)
+  y bundles del demo en 66.715 bytes eager / 56.114 bytes split en 10 chunks
+  diferidos (`python3 bench/island_bundle.py`).
+  [Presupuesto del runtime](docs/progress/7-runtime-budget.md) ·
+  [Modelo de seguridad](docs/security.md).
+
+- **Verificado localmente (2026-12-11, preparación local de `1.0.0`):**
+  Correcciones de compilador/HEEx/runtime (conservación de lecturas originales
+  de `socket.assigns` dentro de callbacks `update/3`, respeto de shadowing en
+  patrones `fn` y `case` al reescribir parámetros de evento de mapa, rechazo
+  `E064` de `<` literal en `<textarea>` estático y `<col>` directo en `<table>`
+  en ambos parsers, y conservación de escritura en curso en `<input phx-debounce>`
+  ante renders no relacionados) y optimizaciones de rendimiento (emisión con
+  tree-shaking transitivo de `@helpers` por módulo y registro, reduciendo el
+  módulo nativo mínimo `Counter` de 18.996 a 2.303 bytes, -87,9%; y búsqueda
+  de reutilización DOM `:for` con clave acotada al contenedor padre). En macOS
+  arm64 (Elixir 1.20.2 / OTP 29, Node v26.5.0): `mix test` aprobó 194 pruebas y
+  `LIVE_LIFT_FORCE_TEMPLATE_FALLBACK=1 mix test` aprobó 194 pruebas; `assets`
+  aprobó 46/46 pruebas; `examples/demo` aprobó 9 pruebas Mix y 57 casos de
+  paridad en 10 módulos (`mix live_lift.test --cases test/live_lift_cases.json`);
+  `bench` aprobó 318 pruebas E2E (36 benchmarks optativos omitidos, 0 fallos) en
+  Chromium, Firefox y WebKit; `python3 bench/runtime_budget.py examples/demo/_build/esbuild-darwin-arm64`
+  midió 8.877 / 10.000 bytes gzip y `python3 bench/island_bundle.py` midió
+  66.766 bytes eager / 56.167 bytes split en 10 chunks diferidos.
+  [Presupuesto del runtime](docs/progress/7-runtime-budget.md) ·
+  [Baseline de API 1.0](docs/progress/1.0-api-baseline.md).
 
 La revisión interna bloquea esquemas de URL codificados con entidades y
 `xlink:href`; las pruebas cubren las tres claves de prototype pollution,
@@ -970,22 +1040,23 @@ La cobertura de todas las formas HEEx y una revisión de seguridad externa
 siguen pendientes.
 
 La [guía de revisión independiente](docs/progress/7-independent-review.md)
-fija `b01165c` como referencia, documenta los límites de confianza y permite
+fija `191b842` como referencia, documenta los límites de confianza y permite
 recrear el paquete local para la revisión. Dos extracciones limpias
-produjeron el mismo paquete y verificaron el SHA-256. La revisión incorpora
-las correcciones de clases, tablas, SVG y selección de formularios.
-La suite completa pasó 294 pruebas y las selecciones con assets de
-producción pasaron 93 comprobaciones en los tres navegadores.
-La revisión independiente sigue pendiente.
+produjeron los mismos archivos fuente y Hex con SHA-256 verificado. Esta
+referencia incorpora la cobertura de límites en parámetros de eventos, la
+preservación de entidades en atributos estáticos, la validación canónica de
+etiquetas float y forma del estado raíz, la paridad de saltos de línea y el
+rechazo de modos de parseo HTML incompatibles y etiquetas que salen del
+namespace SVG. La revisión independiente sigue pendiente.
 
 ## Criterios para 1.0
 
 | Criterio existente | Estado | Evidencia para cerrarlo |
 |---|---|---|
 | API congelada durante al menos un ciclo de LiveView | Abierto; baseline de API y pruebas con versiones fijadas | Comparar la superficie pública y la compatibilidad tras el siguiente ciclo estable de LiveView |
-| Cero diferencias en el arnés de paridad | Verificado localmente en el candidato actual; cierre pendiente | Repetir el arnés sobre el commit propuesto para 1.0 y registrar SHA y resultados |
-| Al menos dos aplicaciones reales en producción, no solo el demo | Abierto; cero despliegues acreditados | Dos informes de aplicaciones independientes con integración, operación y reversión |
-| Auditoría de seguridad externa o, como mínimo, revisión cruzada | Abierto; revisiones internas y paquete de revisión preparados | Informe sobre el candidato final y resolución de sus hallazgos |
+| Cero diferencias en el arnés de paridad | Verificado localmente en la preparación de `1.0.0` (2026-12-11) | 194 pruebas Mix por parser, 46/46 pruebas JS, 57 casos de paridad del demo y 318 pruebas E2E en tres navegadores |
+| Al menos dos aplicaciones reales en producción, no solo el demo | Dispensado por el mantenedor (2026-12-11) | Requisito dispensado explícitamente por el mantenedor para la preparación de `1.0.0` |
+| Auditoría de seguridad externa o, como mínimo, revisión cruzada | No ejecutada localmente; revisiones internas y paquete de revisión preparados | Informe de auditoría externa por terceros sobre `1.0.0` y resolución de sus hallazgos |
 | Documentación entendible en una o dos lecturas para quien conoce LiveView | Abierto; guía y reversión automatizada verificadas | Prueba de instalación y reversión por desarrolladores ajenos al proyecto, con problemas y correcciones registrados |
 
 La [referencia de API para 1.0](docs/progress/1.0-api-baseline.md) fija el

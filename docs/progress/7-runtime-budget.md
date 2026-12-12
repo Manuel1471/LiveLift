@@ -50,3 +50,18 @@ bytes with the same esbuild and Python gzip method, leaving 1,634 bytes
 under the cap. The 8,288-byte cap and its 8,261-byte measurement above
 remain historical. The CI script still exits nonzero above the authorized
 10,000-byte maximum.
+
+On 2026-12-11, `python3 bench/runtime_budget.py examples/demo/_build/esbuild-darwin-arm64`
+measured 8,824 of 10,000 gzip bytes on macOS arm64 (Elixir 1.20.2 / OTP 29,
+Node v26.5.0), leaving 1,176 bytes under the cap. In the same pass,
+`python3 bench/island_bundle.py` measured 66,715 gzip bytes eager and 56,114
+gzip bytes split across 10 deferred chunks.
+
+Later on 2026-12-11 (for the local `1.0.0` release preparation, same macOS
+arm64 toolchain: Elixir 1.20.2 / OTP 29, Node v26.5.0),
+`python3 bench/runtime_budget.py examples/demo/_build/esbuild-darwin-arm64`
+measured 8,877 of 10,000 gzip bytes (1,123 bytes under the cap), and
+`python3 bench/island_bundle.py` measured 66,766 gzip bytes eager and 56,167
+gzip bytes split across 10 deferred chunks. Per-module transitive `@helpers`
+tree-shaking reduced helper output on a minimal native `Counter` module from
+18,996 to 2,303 bytes (-87.9%).

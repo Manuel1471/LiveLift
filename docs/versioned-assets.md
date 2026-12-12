@@ -1,6 +1,6 @@
 # Versioned browser assets
 
-For Phoenix app developers using the LiveLift 0.1 release line.
+For Phoenix app developers using LiveLift 1.0.
 
 LiveLift ships on Hex. The standard installer copies the matching runtime
 and its TypeScript declaration from the Mix dependency. It also generates

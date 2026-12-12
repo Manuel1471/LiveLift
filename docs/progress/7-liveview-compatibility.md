@@ -174,6 +174,17 @@ portion of the pinned compatibility matrix in Docker Linux ARM64 with
 Elixir 1.18.4, OTP 27.3.4.19 and Node 22.23.5. Each extraction resolved
 its exact LiveView pin without changing the checkout lockfile.
 
+On 2026-11-29, another clean `git archive` extraction of LiveLift
+`191b842e5136977193f0b31eeb8e9b707ad59d26` ran the same advisory
+steps. LiveView `main` resolved to
+`62674c2226ada1770c8d5e10920014c9a9e4b091`. Dependency and fixture
+installation passed; 187 library tests passed with the LiveView parser and
+187 with the forced fallback. API spike S1–S4 passed. The local toolchain
+was Elixir 1.20.2, OTP 29, Node 26.5.0 and npm 11.17.0 on macOS ARM64;
+the hosted workflow uses Node 22. The source checkout and its lockfile
+were unchanged. This still does not substitute for the first scheduled
+GitHub Actions run, which had no execution when checked that day.
+
 | LiveView pin | Library tests, upstream parser | Library tests, fallback parser | Demo parser comparison | Hook Node tests |
 | --- | ---: | ---: | --- | ---: |
 | `== 1.2.0` | 182 passed | 182 passed | 12 matching trees, 28 matching rejections, 0 differences | 38 passed |

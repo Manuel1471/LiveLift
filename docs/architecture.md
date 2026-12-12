@@ -11,7 +11,8 @@ The native API uses a literal `~H` or Phoenix's colocated `.html.heex`
 template and supported `handle_event/3` clauses. LiveView renders the
 initial HTML with HEEx. LiveLift compiles the
 bounded template into a validated tree and the action expressions into
-JavaScript. The browser hook retains the initial DOM, validates action state,
+JavaScript. `mix live_lift.compile` tree-shakes JavaScript helpers per
+module/registry and supports `--split` for per-island chunks. The browser hook retains the initial DOM, validates action state,
 and reconciles the nodes owned by the island. Stable keys let it move existing
 rows, retaining input focus. Local function components defined in the app can
 receive explicit props and use the parent island's events.
