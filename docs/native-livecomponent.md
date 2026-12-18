@@ -287,7 +287,11 @@ config :live_lift, disabled_components: [MyAppWeb.Counter]
 New renders use the original LiveView
 markup and event path. An already mounted client reloads on its next marked
 event when the server reports that the switch is off; reload active pages to
-apply the switch immediately. During server-only rendering or before the
+apply the switch immediately. An optimistic event already acknowledged before
+the switch is not applied a second time. Only the next expected action in
+flight can run; gaps are dropped as the browser returns to server-only
+markup. Ordinary unsequenced events use the host handler directly, including
+form parameters outside the prediction subset. During server-only rendering or before the
 browser view mounts, LiveView still delivers its ordinary `phx-change`
 payload, including the native `_target` field path.
 

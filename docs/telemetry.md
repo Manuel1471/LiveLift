@@ -6,7 +6,14 @@ An opted-in LiveView or LiveComponent emits one server-side `[:live_lift, :compo
 measurement for every event handled by the LiveLift wrapper. Its measurements
 contain `duration` in native monotonic time units. Metadata contains
 `component`, `event`, `marked?`, and `outcome` (`:ok`, `:duplicate`, `:gap`, or `:error`).
-Neither event parameters nor state values are recorded.
+A literal handler name such as `"inc"` or `"reset"` is preserved. Names without
+a literal `handle_event/3` clause (including dynamic names and unknown events)
+are grouped as the atom `:other`, even on errors. This bounds the number of
+event labels to the literal names in the component plus one. Neither event
+parameters nor state values are recorded. LiveLift event-parameter validation
+errors also omit request-provided field names; the standard `_target` field
+can be identified. This does not redact exceptions raised by host code or
+telemetry emitted by Phoenix.
 
 ```elixir
 :telemetry.attach(

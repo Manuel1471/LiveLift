@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Refresh the browser projection when an ordinary Phoenix handler returns an
+  application reply or an asynchronous LiveComponent update changes visible
+  state. Preserve the original reply and do not acknowledge a new client action.
+- Keep input/change deduplication scoped to the actual control. Reordered or
+  independently mounted form fields no longer suppress one another's updates;
+  typing in a large form no longer scans unrelated inputs to identify a control.
+- Keep an in-flight optimistic action from running twice when switching a
+  component back to server-only operation. Native, unsequenced events continue
+  to run normally.
+- Bound event labels in LiveLift telemetry to declared handler names and stop
+  including arbitrary input names or values in LiveLift's parameter errors.
+- Reduce repeated work in unchanged component snapshots and in the server
+  renderer for compatibility islands with keyed lists. Native Phoenix HTML
+  rendering is not replaced.
+- Validate the exact contents of a locally built Hex package and install the
+  packaged library in the generated Phoenix consumer test instead of relying
+  on files that happen to exist in the checkout.
+
 ## 1.0.0
 
 ### Fixed

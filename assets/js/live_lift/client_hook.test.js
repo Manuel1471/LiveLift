@@ -829,6 +829,72 @@ test("a disconnected component drops pending predictions and stale replies at sn
   assert.equal(hook.nextSequence, 2);
 });
 
+test("a destroyed island ignores in-flight replies, even after mounting the same hook again", () => {
+  const el = element({count: 0, step: 1});
+  el.dataset.liveLiftMode = "component";
+  const replies = [];
+  const hook = {
+    ...createClientHook({"App.Score": {
+      actions: {advance: (state) => ({...state, count: state.count + 1})},
+      template: "<output></output>",
+    }}),
+    el,
+    pushEventTo: (_control, _event, _payload, reply) => replies.push(reply),
+  };
+  hook.mounted();
+  hook.sendOptimistic(el.controls.advance, "advance", {});
+  hook.destroyed();
+  const late = {revision: 9, ack_seq: 1, state: {count: 99, step: 1}};
+  replies[0](late);
+  assert.equal(hook.serverRevision, 0);
+  assert.equal(el.countNode.textContent, "1");
+
+  hook.mounted();
+  hook.sendOptimistic(el.controls.advance, "advance", {});
+  replies[0](late);
+  replies[0]({disabled: true}); // must not reload the new page
+  assert.equal(hook.pending.length, 1);
+  replies[1]({revision: 1, ack_seq: 1, state: {count: 1, step: 1}});
+  assert.equal(hook.state.count, 1);
+  assert.equal(hook.pending.length, 0);
+  hook.destroyed();
+});
+
+test("a partially initialized island releases resources on eager and split mount failure", async () => {
+  const error = new Error("failed while preparing view");
+  for (const lazy of [false, true]) {
+    const el = element({count: 0, step: 1});
+    el.ownerDocument = {createElement: () => ({})};
+    el.append = () => {};
+    let cleaned = 0;
+    const view = {prepare(root) {
+      root.__liveLiftCleanup(() => { cleaned++; });
+      throw error;
+    }};
+    const entry = lazy ? async () => ({views: {"App.Score": view}}) : view;
+    const hook = {...createClientHook({"App.Score": entry}), el};
+    if (lazy) {
+      const original = globalThis.reportError;
+      let reported;
+      globalThis.reportError = e => { reported = e; };
+      try {
+        await hook.mounted();
+        assert.equal(el.dataset.liveLiftLoad, "error");
+        assert.equal(reported.message, "LiveLift view failed to load");
+      } finally {
+        if (original === undefined) delete globalThis.reportError;
+        else globalThis.reportError = original;
+      }
+    } else {
+      assert.throws(() => hook.mounted(), error);
+    }
+    assert.equal(cleaned, 1);
+    assert.doesNotThrow(() => hook.updated());
+    hook.destroyed();
+    assert.equal(cleaned, 1);
+  }
+});
+
 test("offline actions replay only after a fresh snapshot and receive new sequences", () => {
   const el = element({count: 0, step: 1});
   el.dataset.liveLiftMode = "component";

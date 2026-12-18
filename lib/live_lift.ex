@@ -17,6 +17,7 @@ defmodule LiveLift do
   defmacro __using__(_opts) do
     quote do
       Module.register_attribute(__MODULE__, :client, persist: false)
+      Module.register_attribute(__MODULE__, :live_lift_literal_events, accumulate: true)
       Module.register_attribute(__MODULE__, :live_lift_marked_actions, accumulate: true)
       Module.register_attribute(__MODULE__, :live_lift_local_components, accumulate: true)
       Module.register_attribute(__MODULE__, :live_lift_local_helpers, accumulate: true)

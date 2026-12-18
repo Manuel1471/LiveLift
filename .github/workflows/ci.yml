@@ -28,6 +28,16 @@ jobs:
       - name: Audit the library's locked Hex packages
         if: matrix.otp == '29'
         run: mix hex.audit
+      - name: Verify the distributable Hex archive without publishing
+        if: matrix.otp == '29'
+        run: |
+          elixir scripts/release_notes.exs check >/dev/null
+          mix docs --warnings-as-errors
+          python3 -B scripts/test_check_hex_package.py
+          mix hex.build --output "$RUNNER_TEMP/live_lift.tar"
+          python3 scripts/check_hex_package.py "$RUNNER_TEMP/live_lift.tar"
+          mix hex.build --output "$RUNNER_TEMP/live_lift-rebuild.tar"
+          cmp "$RUNNER_TEMP/live_lift.tar" "$RUNNER_TEMP/live_lift-rebuild.tar"
       - run: mix format --check-formatted
       - run: npm ci
         working-directory: bench

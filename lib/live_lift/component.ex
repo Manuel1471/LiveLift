@@ -18,6 +18,7 @@ defmodule LiveLift.Component do
   end
 
   def on_definition(env, :def, :handle_event, [event, params, socket], guards, body) do
+    if is_binary(event), do: Module.put_attribute(env.module, :live_lift_literal_events, event)
     mode = Module.get_attribute(env.module, :client)
 
     if mode in [true, :local] do
@@ -147,6 +148,10 @@ defmodule LiveLift.Component do
   defmacro __before_compile__(env) do
     actions = env.module |> Module.get_attribute(:live_lift_marked_actions) |> Enum.reverse()
     events = Enum.map(actions, &elem(&1, 0))
+    # Use compile-time labels, never request-provided strings, for metric dimensions.
+    telemetry_labels =
+      Map.new(Module.get_attribute(env.module, :live_lift_literal_events), &{&1, &1})
+
     render = Module.get_attribute(env.module, :live_lift_render)
 
     local_components =
@@ -252,6 +257,7 @@ defmodule LiveLift.Component do
 
     quote do
       unquote_splicing(lifecycle)
+      unquote(async_wrapper(env.module))
 
       @doc false
       def __live_lift_module_name__, do: unquote(inspect(env.module))
@@ -338,11 +344,13 @@ defmodule LiveLift.Component do
 
       def handle_event(event, params, socket) do
         if not LiveLift.Component.enabled?(__MODULE__) do
-          result = super(event, params, socket)
-          LiveLift.Component.disabled_reply(result, event, params, unquote(events))
+          LiveLift.Component.handle_disabled(event, params, socket, unquote(events), fn ->
+            super(event, params, socket)
+          end)
         else
           LiveLift.Component.handle_marked_or_server(
             event,
+            Map.get(unquote(Macro.escape(telemetry_labels)), event, :other),
             params,
             socket,
             __MODULE__,
@@ -392,6 +400,18 @@ defmodule LiveLift.Component do
     else
       quote do
         def mount(socket), do: LiveLift.Component.mount_instance({:ok, socket})
+      end
+    end
+  end
+
+  defp async_wrapper(module) do
+    if Module.defines?(module, {:handle_async, 3}, :def) do
+      quote do
+        defoverridable handle_async: 3
+
+        def handle_async(name, result, socket) do
+          LiveLift.Component.sync_view_callback(super(name, result, socket), socket, __MODULE__)
+        end
       end
     end
   end
@@ -638,6 +658,7 @@ defmodule LiveLift.Component do
   @doc false
   def handle_marked_or_server(
         event,
+        telemetry_label,
         params,
         socket,
         component,
@@ -678,11 +699,11 @@ defmodule LiveLift.Component do
           {LiveLift.Component.sync_unmarked(result, socket, fields, optional), :ok}
         end
 
-      emit_event(started, component, event, marked?, outcome)
+      emit_event(started, component, telemetry_label, marked?, outcome)
       result
     rescue
       error ->
-        emit_event(started, component, event, marked?, :error)
+        emit_event(started, component, telemetry_label, marked?, :error)
         reraise error, __STACKTRACE__
     end
   end
@@ -702,15 +723,40 @@ defmodule LiveLift.Component do
   end
 
   @doc false
-  def disabled_reply({:noreply, socket} = result, event, params, events) do
-    if event in events and sequence!(params) > 0 do
-      {:reply, %{disabled: true}, socket}
+  def handle_disabled(event, %{"_live_lift_seq" => _} = params, socket, events, original) do
+    if event in events do
+      sequence = sequence!(params)
+      previous = Map.get(socket.assigns, :__live_lift_ack_seq, 0)
+
+      cond do
+        sequence == 0 ->
+          original.()
+
+        sequence == previous + 1 ->
+          case original.() do
+            {:noreply, updated} ->
+              updated =
+                updated
+                |> advance_revision()
+                |> Phoenix.Component.assign(:__live_lift_ack_seq, sequence)
+
+              {:reply, %{disabled: true}, updated}
+
+            other ->
+              other
+          end
+
+        true ->
+          # Retried and out-of-order optimistic actions must not change the
+          # authoritative state while this client switches back to LiveView.
+          {:reply, %{disabled: true}, socket}
+      end
     else
-      result
+      original.()
     end
   end
 
-  def disabled_reply(result, _event, _params, _events), do: result
+  def handle_disabled(_event, _params, _socket, _events, original), do: original.()
 
   defp render_template!(nil, env), do: render_template!({nil, env.file, env.line}, env)
 
@@ -869,8 +915,7 @@ defmodule LiveLift.Component do
 
   @doc false
   def sequence!(params) when is_map(params) do
-    event_params = event_params_for_validation(params)
-    validate_event_params!(event_params, 0, {0, 0})
+    validate_event_payload!(params)
 
     seq = Map.get(params, "_live_lift_seq", 0)
 
@@ -883,19 +928,35 @@ defmodule LiveLift.Component do
 
   def sequence!(_params), do: raise(ArgumentError, "LiveLift event params must be a map")
 
-  # LiveView adds a path as metadata for native form events. Count its text
-  # toward the same budget without changing the params the handler receives.
-  defp event_params_for_validation(%{"_target" => target} = params)
-       when not is_map_key(params, "_live_lift_seq") and is_list(target) and
-              length(target) in 1..4 do
-    if Enum.all?(target, &is_binary/1) do
-      Map.put(params, "_target", Enum.join(target, "."))
-    else
-      params
-    end
+  # Charge the native form path as one leaf with dot separators without
+  # traversing an unbounded list or allocating a joined copy. Keep the
+  # original params untouched for the application's handler.
+  defp validate_event_payload!(%{"_target" => target} = params)
+       when not is_map_key(params, "_live_lift_seq") and is_list(target) do
+    bytes = target_bytes!(target, 0, byte_size("_target"))
+    validate_event_params!(Map.delete(params, "_target"), 0, {1, bytes})
   end
 
-  defp event_params_for_validation(params), do: Map.delete(params, "_live_lift_seq")
+  defp validate_event_payload!(params),
+    do: validate_event_params!(Map.delete(params, "_live_lift_seq"), 0, {0, 0})
+
+  defp target_bytes!([], count, bytes) when count > 0, do: bytes
+
+  defp target_bytes!([segment | rest], count, bytes) when is_binary(segment) and count < 4 do
+    next = event_bytes!(bytes + byte_size(segment) + if(count == 0, do: 0, else: 1))
+    unless String.valid?(segment), do: unsupported_param!("_target")
+    target_bytes!(rest, count + 1, next)
+  end
+
+  defp target_bytes!(_, _, _), do: unsupported_param!("_target")
+
+  defp event_bytes!(bytes) when bytes <= 65_536, do: bytes
+  defp event_bytes!(_), do: raise(ArgumentError, "LiveLift event parameter size limit exceeded")
+
+  defp unsupported_param!("_target"),
+    do: raise(ArgumentError, "unsupported LiveLift event parameter: _target")
+
+  defp unsupported_param!(_), do: raise(ArgumentError, "unsupported LiveLift event parameter")
 
   defp validate_event_params!(params, depth, budget) do
     if depth > 0 and map_size(params) == 0,
@@ -903,30 +964,30 @@ defmodule LiveLift.Component do
 
     :maps.fold(
       fn key, value, {fields, bytes} ->
-        unless is_binary(key) and LiveLift.State.valid_ascii_identifier?(key) and
-                 key not in ~w(__proto__ constructor prototype _live_lift_seq) do
-          raise ArgumentError, "unsafe LiveLift event parameter: #{inspect(key)}"
-        end
+        unless is_binary(key), do: raise(ArgumentError, "unsafe LiveLift event parameter")
+        bytes = event_bytes!(bytes + byte_size(key))
 
-        bytes = bytes + byte_size(key)
+        unless LiveLift.State.valid_ascii_identifier?(key) and
+                 key not in ~w(__proto__ constructor prototype _live_lift_seq) do
+          raise ArgumentError, "unsafe LiveLift event parameter"
+        end
 
         {fields, bytes} =
           cond do
-            is_binary(value) and String.valid?(value) ->
-              {fields + 1, bytes + byte_size(value)}
+            is_binary(value) ->
+              next = event_bytes!(bytes + byte_size(value))
+              unless String.valid?(value), do: unsupported_param!(key)
+              {fields + 1, next}
 
             is_map(value) and depth < 3 ->
               validate_event_params!(value, depth + 1, {fields, bytes})
 
             true ->
-              raise ArgumentError, "unsupported LiveLift event parameter: #{key}"
+              unsupported_param!(key)
           end
 
         if fields > 64,
           do: raise(ArgumentError, "LiveLift event parameter limit exceeded")
-
-        if bytes > 65_536,
-          do: raise(ArgumentError, "LiveLift event parameter size limit exceeded")
 
         {fields, bytes}
       end,
@@ -977,17 +1038,21 @@ defmodule LiveLift.Component do
   @doc false
   def sync_unmarked(result, previous, fields, optional \\ [])
 
-  def sync_unmarked({:noreply, next} = result, previous, fields, optional) do
-    next_state = state!(next.assigns, fields, optional)
-    previous_state = state!(previous.assigns, fields, optional)
+  def sync_unmarked({:noreply, next}, previous, fields, optional),
+    do: {:noreply, revise_unmarked(next, previous, fields, optional)}
 
-    if strict_equal?(next_state, previous_state) do
-      result
-    else
-      revision = Map.get(next.assigns, :__live_lift_revision, 0) + 1
-      {:noreply, Phoenix.Component.assign(next, :__live_lift_revision, revision)}
-    end
-  end
+  def sync_unmarked({:reply, reply, next}, previous, fields, optional),
+    do: {:reply, reply, revise_unmarked(next, previous, fields, optional)}
 
   def sync_unmarked(result, _previous, _fields, _optional), do: result
+
+  defp revise_unmarked(next, previous, fields, optional) do
+    # Validate what may be sent; the old projection isn't sent again. Compare
+    # directly against the prior assigns without rebuilding and validating it.
+    state!(next.assigns, fields, optional)
+
+    if projection_equal?(fields, next.assigns, previous.assigns),
+      do: next,
+      else: advance_revision(next)
+  end
 end

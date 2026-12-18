@@ -40,8 +40,8 @@
 
 CI is configured for Elixir 1.18 with OTP 27 and Elixir 1.20 with OTP 29,
 using Node 22. Both stable lanes run against the repository lockfiles, which
-pin Phoenix LiveView 1.2.15. The compatibility workflow covers 1.2.0 and
-1.2.15 with both parser paths in the library tests and a fresh Phoenix app.
+pin Phoenix LiveView 1.2.16. The compatibility workflow covers 1.2.0 and
+1.2.16 with both parser paths in the library tests and a fresh Phoenix app.
 The app verifies both
 asset builds and the client/server round trip in Chromium, Firefox, and
 WebKit. A weekly advisory workflow checks LiveView `main`, records the
@@ -57,6 +57,35 @@ is unavailable. On the pinned public corpus, both paths produced identical
 trees for all 158 templates that compiled in isolation. Both rejected the
 remaining templates. See the
 [compatibility evidence](https://github.com/Manuel1471/LiveLift/blob/main/docs/progress/7-liveview-compatibility.md).
+
+The package declares Elixir `~> 1.15`; that requirement is not a claim
+that every Elixir/OTP pairing it permits has a CI job. Node 22 is the CI
+build/test version, not a Node process required by browsers in production.
+
+### Upgrade and rollback in a rolling deployment
+
+1. Keep a deployable copy of the **previous release and its digested
+   assets**. In the adopter's app, update the pinned LiveLift dependency
+   and lockfile together, run the app's own parity cases and tests, then
+   run its production assets pipeline (normally `MIX_ENV=prod mix assets.deploy`).
+   Deploy the BEAM release, static manifest, generated registry and its
+   matching runtime as one version. Leave previous digests available to
+   tabs still loading old bundles; do not overwrite a stable asset URL in place.
+2. Start with one non-critical component and a small cohort. Compare errors,
+   time to visible response, time to server confirmation and payload size to
+   the same interaction with prediction disabled. Exercise reconnect, an open
+   tab across the rollout, and a server-only save before widening the cohort.
+   Decide rollback thresholds against the application's own baseline in advance.
+3. If the opt-in misbehaves, set `:disabled_components` for that component
+   or `config :live_lift, enabled: false` globally on **every** serving
+   instance. Reload the app configuration or restart the instances as your
+   deployment requires. Reload open pages to apply the switch immediately;
+   do not wait for local-only actions to notice a server setting.
+4. For a binary rollback, redeploy the prior release **with its original
+   assets and lockfile**. On a fresh tab and one reloaded from before the
+   rollback, verify the server renders the page, a real server action
+   saves, and the browser requests only digests the deployment can serve.
+   Keep the feature disabled until those checks and app metrics recover.
 
 ### Browser requirements
 

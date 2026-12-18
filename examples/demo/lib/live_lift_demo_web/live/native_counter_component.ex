@@ -8,6 +8,7 @@ defmodule LiveLiftDemoWeb.NativeCounterComponent do
       <button type="button" phx-click="inc" phx-target={@myself}>Add one<%!-- Optimistic update --%></button>
       <button type="button" phx-click="reset" phx-target={@myself}>Reset on server</button>
       <button type="button" phx-click="save" phx-target={@myself}>Save on server</button>
+      <button type="button" phx-click="refresh" phx-target={@myself}>Refresh label asynchronously</button>
       <output aria-label="Count" aria-live="polite">{@count}</output>
       <button type="button" phx-click="label" phx-value-label="ready" phx-target={@myself}>Set label</button>
       <button type="button" phx-click="label" phx-target={@myself}>Clear label</button>
@@ -59,7 +60,8 @@ defmodule LiveLiftDemoWeb.NativeCounterComponent do
   end
 
   def handle_event("save", _params, socket) do
-    {:noreply, assign(socket, :label, "Saved #{socket.assigns.count}")}
+    {:reply, %{saved: socket.assigns.count},
+     assign(socket, :label, "Saved #{socket.assigns.count}")}
   end
 
   def handle_event("schedule", _params, socket) do
@@ -77,4 +79,14 @@ defmodule LiveLiftDemoWeb.NativeCounterComponent do
   def handle_event("label", params, socket) do
     {:noreply, assign(socket, :label, params["label"])}
   end
+
+  def handle_event("refresh", _params, socket) do
+    {:noreply, start_async(socket, :refresh_label, fn -> "Refresh complete" end)}
+  end
+
+  @impl Phoenix.LiveComponent
+  def handle_async(:refresh_label, {:ok, label}, socket),
+    do: {:noreply, assign(socket, :label, label)}
+
+  def handle_async(:refresh_label, {:exit, _reason}, socket), do: {:noreply, socket}
 end

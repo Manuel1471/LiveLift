@@ -588,7 +588,7 @@ defmodule LiveLift.Template do
 
   @spec render_server(list(map()), map()) :: Phoenix.HTML.safe()
   def render_server(tree, state) when is_list(tree) and is_map(state) do
-    tree |> render_nodes(%{"state" => state}, []) |> Phoenix.HTML.raw()
+    tree |> render_nodes(%{"state" => state}, []) |> IO.iodata_to_binary() |> Phoenix.HTML.raw()
   end
 
   defp convert_node({:text, text, _meta}, _file), do: %{type: "text", value: text}
@@ -1189,7 +1189,7 @@ defmodule LiveLift.Template do
   end
 
   defp render_nodes(nodes, scope, stack),
-    do: Enum.map_join(nodes, "", &render_node(&1, scope, stack))
+    do: Enum.map(nodes, &render_node(&1, scope, stack))
 
   defp render_node(%{type: "text"} = text, _scope, _stack), do: render_static_text(text)
 
@@ -1216,15 +1216,17 @@ defmodule LiveLift.Template do
 
   defp render_node(%{type: "binding", expr: expr}, scope, _stack) do
     value = expr |> Expression.eval(scope) |> display_value() |> escape()
-    "<!--live-lift:text-->#{value}<!--live-lift:end-->"
+    ["<!--live-lift:text-->", value, "<!--live-lift:end-->"]
   end
 
   defp render_node(%{type: "element", for: %{var: var, source: source}} = node, scope, stack) do
     values = Expression.eval(source, scope)
     unless is_list(values), do: raise(ArgumentError, ":for expects a list")
 
+    # Flatten one row at a time. Keeping the complete list of row iodata
+    # alive until the final conversion inflates the heap on large lists.
     {markup, _keys} =
-      Enum.map_reduce(values, MapSet.new(), fn value, keys ->
+      Enum.reduce(values, {"", %{}}, fn value, {buffer, keys} ->
         item_scope = Map.put(scope, var, value)
         key = Expression.eval(node.key, item_scope)
 
@@ -1233,14 +1235,16 @@ defmodule LiveLift.Template do
 
         key_string = to_string(key)
 
-        if MapSet.member?(keys, key_string),
+        next_keys = Map.put(keys, key_string, true)
+
+        if map_size(next_keys) == map_size(keys),
           do: raise(ArgumentError, "duplicate client list key: #{key}")
 
-        {render_element_node(%{node | for: nil}, item_scope, key, stack),
-         MapSet.put(keys, key_string)}
+        row = IO.iodata_to_binary(render_element_node(node, item_scope, key_string, stack))
+        {<<buffer::binary, row::binary>>, next_keys}
       end)
 
-    Enum.join(markup)
+    markup
   end
 
   defp render_node(%{type: "element"} = node, scope, stack),
@@ -1255,28 +1259,28 @@ defmodule LiveLift.Template do
   end
 
   defp render_element(node, scope, key, stack) do
-    attrs = Enum.map_join(node.attrs, "", &render_attr(&1, scope))
-    attrs = if hidden?(node.attrs, scope), do: attrs <> " hidden", else: attrs
-
-    attrs =
-      if key == nil, do: attrs, else: attrs <> " data-live-lift-key=\"#{escape(to_string(key))}\""
-
-    attrs =
-      if node.node_id == nil,
-        do: attrs,
-        else: attrs <> " data-live-lift-node-id=\"#{node.node_id}\""
-
-    opening = "<#{node.tag}#{attrs}>"
+    opening = [
+      "<",
+      node.tag,
+      Enum.map(node.attrs, &render_attr(&1, scope)),
+      if(hidden?(node.attrs, scope), do: " hidden", else: []),
+      if(is_nil(key), do: [], else: [~s( data-live-lift-key="), escape(key), ?"]),
+      if(is_nil(node.node_id),
+        do: [],
+        else: [~s( data-live-lift-node-id="), to_string(node.node_id), ?"]
+      ),
+      ?>
+    ]
 
     if node.void do
       opening
     else
       children =
         if node.tag == "textarea",
-          do: Enum.map_join(node.children, "", &render_textarea_child(&1, scope)),
+          do: Enum.map(node.children, &render_textarea_child(&1, scope)),
           else: render_nodes(node.children, scope, stack)
 
-      opening <> children <> "</#{node.tag}>"
+      [opening, children, "</", node.tag, ">"]
     end
   end
 

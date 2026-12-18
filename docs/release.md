@@ -46,11 +46,23 @@ From the verified LiveLift checkout, run the documentation and package checks.
 
 ```sh
 mix docs --warnings-as-errors
-mix hex.publish --dry-run --yes
+python3 -B scripts/test_check_hex_package.py
+mix hex.build --output /tmp/live_lift-candidate.tar
+python3 scripts/check_hex_package.py /tmp/live_lift-candidate.tar
+sh test/integration/phoenix_consumer.sh
 LIVE_LIFT_INTEGRATION_IGNITER=1 sh test/integration/phoenix_consumer.sh
 ```
 
-The consumer check builds and unpacks the local Hex artifact and installs
+These commands do not publish. The package check inspects the built archive
+without extracting it, checks that the runtime helpers, type declarations,
+library source files and diagnostics are present with the checkout's bytes,
+and rejects unexpected files such as caches and tests. On pull requests, CI
+also checks release pins, builds the docs, and compares two fresh archives
+byte-for-byte on the same runner. This is not a cross-toolchain reproducibility
+claim.
+
+The default, Igniter and manual consumer modes build and unpack the local
+Hex artifact (unless explicitly checking a registry version). Each installs
 it into a fresh Phoenix app. The release pipeline audits the library and
 demo lockfiles for Hex retirements and advisories. See the
 [1.0 acceptance status](production-readiness.md#acceptance-for-10) when

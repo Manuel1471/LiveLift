@@ -693,8 +693,19 @@ export function createClientHook(views) {
       const name = ds.liveLiftModule;
       const entry = hasOwn(views, name) ? views[name] : undefined;
       if (!entry) err(`Unknown LiveLift view: ${name}`);
+      const mount = (...args) => {
+        try {
+          this.mountView(...args);
+        } catch (error) {
+          // Keep subsequent lifecycle callbacks off a partially mounted island.
+          this.loading ??= {};
+          // Extensions can acquire listeners or observers before the first render.
+          this.cleanups?.splice(0).forEach(cleanup => cleanup());
+          throw error;
+        }
+      };
       if (typeof entry !== "function") {
-        this.mountView(entry, views);
+        mount(entry, views);
         return;
       }
 
@@ -710,7 +721,7 @@ export function createClientHook(views) {
       return imports.get(entry).then(({views: loaded}) => {
         if (this.loading !== loading) return;
         if (!loaded || !hasOwn(loaded, name)) err(`Unknown LiveLift view: ${name}`);
-        this.mountView(loaded[name], loaded, loading.snapshot);
+        mount(loaded[name], loaded, loading.snapshot);
         this.loading = null;
         if (loading.disconnected) this.disconnected();
         ds.liveLiftLoad = "ready";
@@ -755,12 +766,15 @@ export function createClientHook(views) {
         if (refresh) validateState(state);
         hydrateElements(view.template, {state}, el);
       }
-      const lastTextValues = new Map();
+      // Key by the actual control: keyed reorders preserve it; replacement starts a new edit.
+      const lastTextValues = new WeakMap();
       const debouncedChanges = new Map();
       let recoveryBlocked = false;
       if (optimistic) {
+        this.connectionEpoch ??= 0;
         this.cleanups.push(() => {
-          this.authoritativeBatch.clear();
+          this.connectionEpoch += 1; // discard in-flight replies, including a late disabled/reload
+          this.authoritativeBatch?.clear();
           this.timers?.clear();
           for (const entry of debouncedChanges.values()) clearTimeout(entry.timer);
           debouncedChanges.clear();
@@ -774,7 +788,6 @@ export function createClientHook(views) {
         if (!isSafeInt(this.nextSequence) || this.nextSequence < 1) {
           err("Invalid LiveLift event sequence");
         }
-        this.connectionEpoch = 0;
         this.reconnectPending = false;
         this.offline = false;
         this.offlineQueue = [];
@@ -1029,17 +1042,17 @@ export function createClientHook(views) {
         event.stopImmediatePropagation();
         const target = event.target;
         const textControl = target.matches('input:not([type="checkbox"]):not([type="radio"]), textarea');
-        const row = target.closest(`[${KEY_ATTR}]`);
-        const scope = row
-          ? `${row.getAttribute(NODE_ID_ATTR)}:${row.getAttribute(KEY_ATTR)}`
-          : String([...el.querySelectorAll("[phx-change]")].indexOf(control));
-        const changeKey = JSON.stringify([eventName, scope, target.name || target.id]);
-        // Browsers fire change after input; LiveView must not receive a second event.
-        if (event.type === "change" && textControl && lastTextValues.get(changeKey) === target.value) return;
+        // Browsers fire change after input. Never suppress a new field in the same DOM slot.
+        const field = target.name || target.id;
+        const last = textControl ? lastTextValues.get(target) : null;
+        if (event.type === "change" && last?.event === eventName && last.control === control &&
+            last.field === field && last.value === target.value) {
+          lastTextValues.delete(target);
+          return;
+        }
         if (event.type === "input" && target.matches('select, input[type="checkbox"], input[type="radio"]')) return;
-        const previousTextValue = textControl ? lastTextValues.get(changeKey) : undefined;
         // Reconciliation can blur an input and fire change before the input render returns.
-        if (textControl) lastTextValues.set(changeKey, target.value);
+        if (textControl) lastTextValues.set(target, {event: eventName, control, field, value: target.value});
         try {
           const send = () => {
             if (!el.contains(target)) return;
@@ -1065,14 +1078,12 @@ export function createClientHook(views) {
           }
         } catch (error) {
           if (textControl) {
-            if (previousTextValue === undefined) lastTextValues.delete(changeKey);
-            else lastTextValues.set(changeKey, previousTextValue);
+            if (last) lastTextValues.set(target, last);
+            else lastTextValues.delete(target);
           }
           throw error;
         }
-        if (textControl && lastTextValues.size > 10_000) {
-          lastTextValues.delete(lastTextValues.keys().next().value);
-        }
+        if (textControl && event.type === "change") lastTextValues.delete(target);
       };
 
       const onOptimisticBlur = (event) => clearDebounce(event.target)?.send();

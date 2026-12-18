@@ -16,7 +16,8 @@ if [ "$igniter_mode" = "1" ] && [ "$manual_mode" = "1" ]; then
   printf '%s\n' 'Choose Igniter or manual integration for each consumer run.' >&2
   exit 1
 fi
-if [ -z "$registry_version" ] && { [ "$igniter_mode" = "1" ] || [ "$manual_mode" = "1" ]; }; then
+# Test what adopters install, not a checkout containing files absent from Hex.
+if [ -z "$registry_version" ]; then
   live_lift_dep="$consumer_dir/live_lift_package"
   (cd "$repo_dir" && mix hex.build --unpack --output "$live_lift_dep" >/dev/null)
 fi
