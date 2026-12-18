@@ -4,6 +4,7 @@ const FLOAT_TAG = "$live_lift_float";
 const KEY_ATTR = "data-live-lift-key";
 const NODE_ID_ATTR = "data-live-lift-node-id";
 const decodedEntities = new WeakMap();
+const reloadingViews = new WeakSet();
 const hasOwn = Object.hasOwn;
 const isArray = Array.isArray;
 const isSafeInt = Number.isSafeInteger;
@@ -770,10 +771,13 @@ export function createClientHook(views) {
       const lastTextValues = new WeakMap();
       const debouncedChanges = new Map();
       let recoveryBlocked = false;
+      let disposed = false;
+      const liveRoot = optimistic && el.closest?.("[data-phx-session]");
       if (optimistic) {
         this.connectionEpoch ??= 0;
         this.cleanups.push(() => {
-          this.connectionEpoch += 1; // discard in-flight replies, including a late disabled/reload
+          disposed = true;
+          this.connectionEpoch += 1; // invalidate ordinary in-flight replies
           this.authoritativeBatch?.clear();
           this.timers?.clear();
           for (const entry of debouncedChanges.values()) clearTimeout(entry.timer);
@@ -984,13 +988,24 @@ export function createClientHook(views) {
         this.timers?.start(action, sequence);
         const payload = {...params, _live_lift_seq: sequence};
         const epoch = this.connectionEpoch;
+        const batch = this.authoritativeBatch;
+        const url = globalThis.location?.href;
         // The prediction can remove its own control; target the stable component root.
         this.pushEventTo(el, action, payload, (reply) => {
-          if (epoch !== this.connectionEpoch) return;
           if (reply.disabled) {
-            window.location.reload();
+            // LiveView patches before replying. Rollback can remove this island
+            // without navigating or changing the surrounding LiveView.
+            const sameView = url === globalThis.location?.href;
+            const rollbackPatch = disposed && liveRoot?.isConnected &&
+              this.connectionEpoch === epoch + 1 && this.authoritativeBatch === batch;
+            if (sameView && (epoch === this.connectionEpoch || rollbackPatch) &&
+                (!liveRoot || !reloadingViews.has(liveRoot))) {
+              if (liveRoot) reloadingViews.add(liveRoot);
+              window.location.reload();
+            }
             return;
           }
+          if (epoch !== this.connectionEpoch) return;
           if (reply.expected_seq !== undefined &&
               (reply.expected_seq !== reply.ack_seq + 1 || reply.expected_seq >= sequence)) {
             err("Invalid LiveLift action gap");

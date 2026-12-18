@@ -829,6 +829,63 @@ test("a disconnected component drops pending predictions and stale replies at sn
   assert.equal(hook.nextSequence, 2);
 });
 
+test("a rollback reply reloads its own LiveView once, not a disconnected or replaced one", () => {
+  const previousWindow = globalThis.window;
+  const previousLocation = globalThis.location;
+  const location = globalThis.location = {href: "https://example.test/inbox"};
+  let reloads = 0;
+  globalThis.window = {location: {reload: () => ++reloads}};
+  const root = {isConnected: true};
+
+  function pending(liveRoot = root) {
+    const el = element({count: 0, step: 1});
+    el.dataset.liveLiftMode = "component";
+    el.closest = selector => selector === "[data-phx-session]" ? liveRoot : null;
+    const replies = [];
+    const hook = {
+      ...createClientHook({"App.Score": {
+        actions: {advance: state => ({...state, count: state.count + 1})},
+        template: "<output></output>",
+      }}),
+      el,
+      pushEventTo: (_control, _event, _payload, reply) => replies.push(reply),
+    };
+    hook.mounted();
+    hook.sendOptimistic(el.controls.advance, "advance", {});
+    return [hook, () => replies[0]({disabled: true})];
+  }
+
+  try {
+    const [disconnected, disconnectedReply] = pending();
+    disconnected.disconnected();
+    disconnected.destroyed();
+    disconnectedReply();
+    assert.equal(reloads, 0);
+
+    const [swapped, swappedReply] = pending({isConnected: false});
+    swapped.destroyed();
+    swappedReply();
+    assert.equal(reloads, 0);
+
+    const [navigated, navigatedReply] = pending();
+    navigated.destroyed();
+    location.href = "https://example.test/other";
+    navigatedReply();
+    assert.equal(reloads, 0);
+
+    const [first, firstReply] = pending();
+    const [second, secondReply] = pending();
+    first.destroyed();
+    second.destroyed(); // a global switch may replace multiple islands
+    firstReply();
+    secondReply();
+    assert.equal(reloads, 1);
+  } finally {
+    globalThis.window = previousWindow;
+    globalThis.location = previousLocation;
+  }
+});
+
 test("a destroyed island ignores in-flight replies, even after mounting the same hook again", () => {
   const el = element({count: 0, step: 1});
   el.dataset.liveLiftMode = "component";
