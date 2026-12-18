@@ -129,3 +129,86 @@ to collect them and where to send them.
 The [browser test](https://github.com/Manuel1471/LiveLift/blob/main/bench/e2e/island_loading.spec.mjs)
 captures the standard window event and checks its payload after an import
 rejects with a private error message.
+
+## Optional node metrics
+
+For production counters without a custom telemetry handler, add
+`LiveLift.Metrics` before your endpoint in the host application's supervision
+tree. It is **not started by default**. No new port, remote integration,
+dependency or periodically running poller is required.
+
+```elixir
+children = [
+  LiveLift.Metrics,
+  MyAppWeb.Endpoint
+]
+```
+
+In a release console on the node, call `LiveLift.Metrics.snapshot()`. It returns
+`{:ok, %{events: ..., duration: ...}}`; a stopped/not-yet-started collector yields
+`{:error, :not_started}`, not a misleading zero. `events.marked.gap`, for
+example, is the cumulative number of gaps seen by marked handlers. Duration
+sums and inclusive bucket bounds in the snapshot are **nanoseconds**. Samples
+update counters, sum and a single bucket in the same ETS operation. An entire
+scrape is not a global freeze of concurrent events.
+
+If you already have a **restricted internal** metrics route, append the binary
+from `{:ok, text} = LiveLift.Metrics.prometheus()` to its response. Use the
+existing network policy or authentication; do not add a public controller.
+Serve `text/plain; version=0.0.4; charset=utf-8`. If collection is required
+but disabled, make that visible to operators rather than reporting zeros.
+If the telemetry application was restarted separately or the handler is
+detached, both APIs return `{:error, :not_attached}` instead of stale data.
+Restart the supervised collector to reattach; its counters start from zero.
+This module does not install an HTTP route or send data.
+
+The output has 30 fixed sample series per node, even when there are thousands
+of components, event names or users. It exports:
+
+- `live_lift_events_total{mode,outcome}`: `mode` is `marked` or `unmarked`;
+  `outcome` is `ok`, `duplicate`, `gap` or `error`.
+- `live_lift_event_duration_seconds{mode}`: histogram, with finite upper bounds
+  at 1, 5, 10, 25, 50, 100, 250 and 1,000 ms. The exposition uses **seconds**.
+  No event text, user ID, component, payload, state or exception is retained.
+
+Each collector restart resets the counts; scrape each node separately with
+stable target labels, apply `rate` per series, then aggregate. Disabled
+components, entirely local actions and network/browser delays are not
+represented. If the rollout is turned off and this data disappears, that is
+**not** evidence of recovery: check baseline Phoenix spans and the host SLO.
+
+### Rollout alerts and first response
+
+These are starter thresholds, not guarantees or a recommended SLO. Adapt to
+your traffic and use your collector's target labels to select a single app and
+environment (the examples use `job="my-app-canary"`). Compare canary and control
+using the same host-side measurements where the control has no LiveLift events.
+
+- **Errors:** start by investigating an error ratio above 1% over five minutes
+  with at least 100 observed marked events. Require a sustained breach rather
+  than paging after one event. For example:
+
+  ```promql
+  (
+    sum(increase(live_lift_events_total{job="my-app-canary",mode="marked",outcome="error"}[5m]))
+    / clamp_min(sum(increase(live_lift_events_total{job="my-app-canary",mode="marked"}[5m])), 1)
+    > 0.01
+  )
+  and
+  (sum(increase(live_lift_events_total{job="my-app-canary",mode="marked"}[5m])) >= 100)
+  ```
+
+- **Latency:** graph server-side p95 with
+  `histogram_quantile(0.95, sum by (le) (rate(live_lift_event_duration_seconds_bucket{job="my-app-canary",mode="marked"}[5m])))`.
+  Quantiles are bucket estimates, not exact measurements. Look at event counts
+  and the share exceeding the largest finite bucket before interpreting p95.
+  If the host is slow too, examine downstream work; if only the wrapper is
+  slow, pause expansion and compare on the same compiled component.
+- **Replay:** trend the rates of `gap` and `duplicate` separately. A duplicate
+  after reconnect can be normal; repeated gaps alongside stuck UI or increased
+  errors warrant checking reconnects, client/server asset versions and rollout
+  cohorts. They are not automatically failed requests. For privacy, reproduce
+  with synthetic data instead of logging event payloads.
+- **No samples:** verify scrape health, the collector on each node, the selected
+  job, whether components are enabled, and whether the interaction reaches
+  the server. A healthy but idle collector exports all its series at zero.
