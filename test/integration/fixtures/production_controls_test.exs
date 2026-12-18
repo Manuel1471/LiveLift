@@ -59,6 +59,9 @@ defmodule ConsumerLiftWeb.ProductionControlsTest do
 
     assert {:ok, %{events: %{marked: %{ok: successes}}}} = Metrics.snapshot()
     assert successes > 0
+    assert {:ok, %{rollout_admissions: admissions}} = Metrics.snapshot()
+    assert admissions.connected.client.canary >= 1
+    assert admissions.connected.server.control >= 1
     assert {:ok, report} = Metrics.prometheus()
     assert report =~ "live_lift_events_total"
     refute report =~ canary

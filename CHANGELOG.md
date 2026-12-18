@@ -7,7 +7,8 @@
   take priority on mounted clients at the next synchronized interaction.
 - Expose bounded server event counters and duration histograms in Prometheus
   text or as a map, without recording component names, user values or URLs.
-  The optional collector stays off unless the host explicitly starts it.
+  Static and connected rollout admissions are counted separately. The optional
+  collector stays off unless the host explicitly starts it.
 - Observe an island's synchronization status and interrupted edits without
   guessing whether a socket reconnect or visual update confirmed a save.
 - Page an ordered catalog with a bounded server-side cursor window. Includes
