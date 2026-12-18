@@ -40,21 +40,28 @@ test("one connected tab keeps a single bounded island across repeated page trans
     const roots = '[phx-hook="LiveLift"]';
     const output = 'output[aria-label="Pinned product"]';
     for (let i = 0; i < 80; i++) {
+      // Model a person scanning each page; unpaced automated navigation isn't supported.
+      // LiveView's URL updates count against browser History API rate limits. This
+      // pause is only between test actions and is not included in click-to-ready.
+      if (i > 0) await new Promise(resolve => setTimeout(resolve, 400));
       const id = i * 25 + 1;
       document.querySelector(`#product-${id} button`).click();
       await ready(() => document.querySelector(output)?.textContent === `Product ${id}`);
+      const cursor = String(id + 24);
       const start = performance.now();
       document.querySelector("#catalog-next").click();
       await ready(() => {
         const hooks = document.querySelectorAll(roots);
         return hooks.length === 1 && hooks[0].dataset.liveLiftLoad === "ready"
           && document.querySelector(`#product-${id + 25}`)
-          && document.querySelector(output)?.textContent === "None";
+          && document.querySelector(output)?.textContent === "None"
+          && location.pathname === "/paged-catalog"
+          && new URLSearchParams(location.search).get("after") === cursor;
       });
       timings.push(performance.now() - start);
-      const count = document.querySelectorAll('li[id^="product-"]').length;
-      if (count !== 25 || document.querySelector(`#product-${id}`))
-        throw new Error("Old page retained in visible DOM");
+      const rows = [...document.querySelectorAll('li[id^="product-"]')];
+      if (rows.length !== 25 || rows.some((row, offset) => row.id !== `product-${id + 25 + offset}`))
+        throw new Error(`Visible rows did not match URL cursor ${cursor}`);
     }
     timings.sort((a, b) => a - b);
     return {transitions: timings.length, visibleRows: 25, p50_ms: timings[39], p95_ms: timings[75]};
