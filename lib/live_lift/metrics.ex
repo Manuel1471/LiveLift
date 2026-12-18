@@ -4,7 +4,8 @@ defmodule LiveLift.Metrics do
 
   Add `LiveLift.Metrics` to the host's supervision tree. Nothing starts by
   default. One collector per node counts the four documented outcomes and
-  captures duration histograms for marked and unmarked handlers. It does not
+  captures duration histograms for marked and unmarked handlers. It also
+  counts managed rollout admissions separately for static and connected mounts. It does not
   keep event names, component names, exceptions, URLs, or payloads. Counts
   start at zero on each collector restart. Disabled components and purely
   client-side actions do not emit this event.
@@ -17,6 +18,10 @@ defmodule LiveLift.Metrics do
   use GenServer
 
   @event [:live_lift, :component, :event]
+  @admission [:live_lift, :rollout, :admission]
+  @phases [:static, :connected]
+  @server_reasons [:control, :unlisted, :missing_cohort, :invalid_policy, :disabled]
+  @admissions [client: [:canary], server: @server_reasons]
   @modes [:marked, :unmarked]
   @outcomes [:ok, :duplicate, :gap, :error]
   @bounds [
@@ -59,7 +64,7 @@ defmodule LiveLift.Metrics do
       true ->
         rows = Map.new(:ets.tab2list(table), &{elem(&1, 0), &1})
 
-        # Attachment is made only after all eight initial rows exist.
+        # Attachment is made only after all initial rows exist.
         events =
           Map.new(@modes, fn mode ->
             {mode, Map.new(@outcomes, &{&1, elem(Map.fetch!(rows, {mode, &1}), 1)})}
@@ -81,7 +86,18 @@ defmodule LiveLift.Metrics do
              }}
           end)
 
-        {:ok, %{events: events, duration: duration}}
+        rollout =
+          Map.new(@phases, fn phase ->
+            modes =
+              Map.new(@admissions, fn {mode, reasons} ->
+                counts = Map.new(reasons, &{&1, elem(Map.fetch!(rows, {phase, mode, &1}), 1)})
+                {mode, counts}
+              end)
+
+            {phase, modes}
+          end)
+
+        {:ok, %{events: events, duration: duration, rollout_admissions: rollout}}
     end
   rescue
     # ETS raises badarg when a concurrent supervisor shutdown deletes the table.
@@ -99,10 +115,15 @@ defmodule LiveLift.Metrics do
   @doc "Returns Prometheus 0.0.4 exposition text in seconds, including zero series."
   @spec prometheus() :: {:ok, binary()} | {:error, :not_started | :not_attached}
   def prometheus do
-    with {:ok, %{events: events, duration: duration}} <- snapshot() do
+    with {:ok, %{events: events, duration: duration, rollout_admissions: rollout}} <- snapshot() do
       counters =
         for mode <- @modes, outcome <- @outcomes do
           ~s(live_lift_events_total{mode="#{mode}",outcome="#{outcome}"} #{events[mode][outcome]}\n)
+        end
+
+      admissions =
+        for phase <- @phases, {mode, reasons} <- @admissions, reason <- reasons do
+          ~s(live_lift_rollout_admissions_total{phase="#{phase}",mode="#{mode}",reason="#{reason}"} #{rollout[phase][mode][reason]}\n)
         end
 
       histograms =
@@ -129,7 +150,10 @@ defmodule LiveLift.Metrics do
          counters,
          "# HELP live_lift_event_duration_seconds Time spent in the enabled server wrapper.\n",
          "# TYPE live_lift_event_duration_seconds histogram\n",
-         histograms
+         histograms,
+         "# HELP live_lift_rollout_admissions_total Managed LiveLift rollout admissions by mount phase.\n",
+         "# TYPE live_lift_rollout_admissions_total counter\n",
+         admissions
        ])}
     end
   end
@@ -151,7 +175,14 @@ defmodule LiveLift.Metrics do
     table = :ets.new(__MODULE__, [:named_table, :public, :set, write_concurrency: true])
     tid = :ets.whereis(table)
     rows = for m <- @modes, o <- @outcomes, do: List.to_tuple([{m, o}, 0, 0 | @empty])
-    true = :ets.insert(table, rows)
+
+    admission_rows =
+      for phase <- @phases,
+          {mode, reasons} <- @admissions,
+          reason <- reasons,
+          do: {{phase, mode, reason}, 0}
+
+    true = :ets.insert(table, rows ++ admission_rows)
     # Telemetry handlers are VM-wide and not tied to the attaching process.
     # A dedicated monitor detaches even on :kill, without a race with a new
     # collector (IDs and table references belong to exactly one generation).
@@ -177,7 +208,7 @@ defmodule LiveLift.Metrics do
   defp watch(owner, tid) do
     ref = Process.monitor(owner)
     id = {__MODULE__, tid}
-    :ok = :telemetry.attach(id, @event, &__MODULE__.observe/4, tid)
+    :ok = :telemetry.attach_many(id, [@event, @admission], &__MODULE__.observe/4, tid)
     send(owner, {self(), :ready})
 
     receive do
@@ -203,6 +234,16 @@ defmodule LiveLift.Metrics do
     :ok
   rescue
     # A handler retrieved just before shutdown can still be invoked after detach.
+    ArgumentError -> :ok
+  end
+
+  def observe(@admission, %{count: 1}, %{phase: phase, mode: mode, reason: reason}, tid)
+      when phase in @phases and
+             ((mode == :client and reason == :canary) or
+                (mode == :server and reason in @server_reasons)) do
+    :ets.update_counter(tid, {phase, mode, reason}, {2, 1})
+    :ok
+  rescue
     ArgumentError -> :ok
   end
 

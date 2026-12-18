@@ -162,14 +162,21 @@ detached, both APIs return `{:error, :not_attached}` instead of stale data.
 Restart the supervised collector to reattach; its counters start from zero.
 This module does not install an HTTP route or send data.
 
-The output has 30 fixed sample series per node, even when there are thousands
+The output has 42 fixed sample series per node, even when there are thousands
 of components, event names or users. It exports:
 
 - `live_lift_events_total{mode,outcome}`: `mode` is `marked` or `unmarked`;
   `outcome` is `ok`, `duplicate`, `gap` or `error`.
 - `live_lift_event_duration_seconds{mode}`: histogram, with finite upper bounds
   at 1, 5, 10, 25, 50, 100, 250 and 1,000 ms. The exposition uses **seconds**.
-  No event text, user ID, component, payload, state or exception is retained.
+- `live_lift_rollout_admissions_total{phase,mode,reason}`: 12 series covering
+  static and connected admissions for managed rollouts. `client` pairs only
+  with `canary`; `server` pairs with `control`, `unlisted`, `missing_cohort`,
+  `invalid_policy` or `disabled`. An unmanaged mount emits no admission.
+  Use `snapshot.rollout_admissions.connected.client.canary` (where `snapshot`
+  is the unwrapped map) for a release-console check.
+
+No event text, cohort token, user ID, component, payload, state or exception is retained.
 
 Each collector restart resets the counts; scrape each node separately with
 stable target labels, apply `rate` per series, then aggregate. Disabled
@@ -209,6 +216,12 @@ using the same host-side measurements where the control has no LiveLift events.
   errors warrant checking reconnects, client/server asset versions and rollout
   cohorts. They are not automatically failed requests. For privacy, reproduce
   with synthetic data instead of logging event payloads.
+- **Canary uptake:** compare connected admissions with reason `canary` against
+  connected admissions for the same targeted hosts; inspect `missing_cohort`
+  and `invalid_policy` separately before increasing the rollout percentage.
+  Static and connected phases can describe the same visit. Reconnects and
+  multiple components also create admissions: these are **not unique users**.
+  Unlisted modules and deliberate controls can dominate a fleet-wide ratio.
 - **No samples:** verify scrape health, the collector on each node, the selected
   job, whether components are enabled, and whether the interaction reaches
   the server. A healthy but idle collector exports all its series at zero.

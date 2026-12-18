@@ -67,7 +67,7 @@ defmodule LiveLift.MetricsTest do
     refute text =~ "customer"
     refute text =~ "Counter"
     samples = String.split(text, "\n", trim: true) |> Enum.reject(&String.starts_with?(&1, "#"))
-    assert length(samples) == 30
+    assert length(samples) == 42
     assert text =~ ~s(live_lift_events_total{mode="marked",outcome="gap"} 70\n)
     assert text =~ ~s(live_lift_event_duration_seconds_bucket{mode="marked",le="0.001"} 70\n)
     assert text =~ ~s(live_lift_event_duration_seconds_bucket{mode="unmarked",le="+Inf"} 3\n)
@@ -96,6 +96,53 @@ defmodule LiveLift.MetricsTest do
     assert h.marked.count == 1_600
     assert List.last(h.unmarked.buckets) == {:infinity, 1_600}
     assert h.marked.sum_nanoseconds == 16_000_000_000
+  end
+
+  test "rollout admissions are phase-specific, allowlisted and never keyed by tokens or modules" do
+    start_supervised!(Metrics)
+    event = [:live_lift, :rollout, :admission]
+
+    for {phase, mode, reason} <- [
+          {:static, :client, :canary},
+          {:connected, :client, :canary},
+          {:connected, :server, :missing_cohort},
+          {:connected, :server, :invalid_policy},
+          {:connected, :server, :disabled},
+          # Invalid, unmanaged or host-specific categories must never create a series.
+          {:connected, :client, :disabled},
+          {:connected, :server, :unmanaged},
+          {:static, :server, "customer-secret"},
+          {:private_phase, :server, :control}
+        ] do
+      :telemetry.execute(event, %{count: 1}, %{
+        component: Counter,
+        token: "customer-secret",
+        phase: phase,
+        mode: mode,
+        reason: reason
+      })
+    end
+
+    assert {:ok, %{rollout_admissions: a}} = Metrics.snapshot()
+    assert a.static.client == %{canary: 1}
+    assert a.connected.client == %{canary: 1}
+
+    assert a.connected.server == %{
+             control: 0,
+             unlisted: 0,
+             missing_cohort: 1,
+             invalid_policy: 1,
+             disabled: 1
+           }
+
+    assert {:ok, text} = Metrics.prometheus()
+
+    assert text =~
+             ~s(live_lift_rollout_admissions_total{phase="connected",mode="server",reason="missing_cohort"} 1\n)
+
+    refute text =~ "customer-secret"
+    refute text =~ "Counter"
+    refute text =~ "unmanaged"
   end
 
   test "a lost telemetry attachment is reported instead of exporting stale data" do
