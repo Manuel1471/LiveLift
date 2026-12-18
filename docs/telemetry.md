@@ -225,3 +225,18 @@ using the same host-side measurements where the control has no LiveLift events.
 - **No samples:** verify scrape health, the collector on each node, the selected
   job, whether components are enabled, and whether the interaction reaches
   the server. A healthy but idle collector exports all its series at zero.
+
+### Measuring instrumentation overhead locally
+
+From the source checkout run
+`ERL_FLAGS="+S 4:4" MIX_ENV=test mix run bench/server_metrics.exs`.
+It prints wall times for batches of 160,000 synthetic, same-label emissions
+with one and eight writers, with and without collection; it also checks no
+events are lost. It does not measure user latency, a real Phoenix handler,
+the network, or production capacity.
+
+The opt-in collector partitions internal counters into 16 fixed stripes to
+avoid serializing every scheduler on the busiest label. Scrapes merge these
+into the same 42 series; neither memory nor labels grow with request count.
+This trades a small fixed allocation and some single-writer overhead for
+lower contention with concurrent writers. Measure on your own workload.

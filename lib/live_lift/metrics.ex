@@ -36,6 +36,7 @@ defmodule LiveLift.Metrics do
   ]
   @bucket_count length(@bounds) + 1
   @empty List.duplicate(0, @bucket_count)
+  @stripes 16
 
   @doc "Starts the optional collector. Add it once per node; no options are required."
   @spec start_link([]) :: GenServer.on_start()
@@ -62,7 +63,7 @@ defmodule LiveLift.Metrics do
         {:error, :not_attached}
 
       true ->
-        rows = Map.new(:ets.tab2list(table), &{elem(&1, 0), &1})
+        rows = aggregate_rows(:ets.tab2list(table))
 
         # Attachment is made only after all initial rows exist.
         events =
@@ -103,6 +104,19 @@ defmodule LiveLift.Metrics do
     # ETS raises badarg when a concurrent supervisor shutdown deletes the table.
     ArgumentError -> {:error, :not_started}
   end
+
+  # Keep the cheap writers on separate rows. Merge a fixed number of stripes
+  # only on read; scheduler IDs never become metric labels.
+  defp aggregate_rows(rows) do
+    rows
+    |> Enum.reduce(%{}, fn row, acc ->
+      [{label, _stripe} | values] = Tuple.to_list(row)
+      Map.update(acc, label, values, &Enum.zip_with(&1, values, fn a, b -> a + b end))
+    end)
+    |> Map.new(fn {label, values} -> {label, List.to_tuple([label | values])} end)
+  end
+
+  defp stripe, do: rem(:erlang.system_info(:scheduler_id), @stripes)
 
   # Called on scrape, not on the event path. Telemetry may have been
   # restarted independently of the collector's supervision tree.
@@ -182,7 +196,12 @@ defmodule LiveLift.Metrics do
           reason <- reasons,
           do: {{phase, mode, reason}, 0}
 
-    true = :ets.insert(table, rows ++ admission_rows)
+    striped_rows =
+      for row <- rows ++ admission_rows, stripe <- 0..(@stripes - 1) do
+        put_elem(row, 0, {elem(row, 0), stripe})
+      end
+
+    true = :ets.insert(table, striped_rows)
     # Telemetry handlers are VM-wide and not tied to the attaching process.
     # A dedicated monitor detaches even on :kill, without a race with a new
     # collector (IDs and table references belong to exactly one generation).
@@ -230,7 +249,7 @@ defmodule LiveLift.Metrics do
     key = {if(marked, do: :marked, else: :unmarked), outcome}
 
     # One fixed ETS row update per event: no mailbox, sample list or dynamic labels.
-    :ets.update_counter(tid, key, [{2, 1}, {3, ns}, {bucket_position(ns), 1}])
+    :ets.update_counter(tid, {key, stripe()}, [{2, 1}, {3, ns}, {bucket_position(ns), 1}])
     :ok
   rescue
     # A handler retrieved just before shutdown can still be invoked after detach.
@@ -241,7 +260,7 @@ defmodule LiveLift.Metrics do
       when phase in @phases and
              ((mode == :client and reason == :canary) or
                 (mode == :server and reason in @server_reasons)) do
-    :ets.update_counter(tid, {phase, mode, reason}, {2, 1})
+    :ets.update_counter(tid, {{phase, mode, reason}, stripe()}, {2, 1})
     :ok
   rescue
     ArgumentError -> :ok
