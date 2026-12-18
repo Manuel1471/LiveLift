@@ -408,7 +408,7 @@ NODE
   fi
   if [ -z "$registry_version" ]; then
     # Exercise the new controls from the built package, not the maintainer checkout.
-    cp "$repo_dir/test/integration/fixtures/production_controls_test.exs" \
+    cp "$repo_dir/test/integration/fixtures/production_controls.exs" \
       test/consumer_lift_web/live/production_controls_test.exs
     mix test test/consumer_lift_web/live/production_controls_test.exs
     mix live_lift.compile --check --output assets/js/generated_views.js

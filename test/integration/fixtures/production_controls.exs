@@ -1,5 +1,6 @@
 defmodule ConsumerLiftWeb.ProductionControlsTest do
   use ConsumerLiftWeb.ConnCase, async: false
+  import Phoenix.LiveViewTest
 
   alias ConsumerLiftWeb.CounterComponent
   alias LiveLift.{Metrics, Rollout}
