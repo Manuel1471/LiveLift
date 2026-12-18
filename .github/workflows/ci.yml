@@ -41,6 +41,10 @@ jobs:
       - run: mix format --check-formatted
       - run: npm ci
         working-directory: bench
+      - name: Audit the bench lockfile
+        if: matrix.otp == '29'
+        run: npm audit --audit-level=moderate
+        working-directory: bench
       - run: mix test
       - run: mix test
         env:
