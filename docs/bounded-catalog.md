@@ -64,3 +64,16 @@ This repeated local check does not simulate thousands of sockets, database
 round trips, user-facing latency, browser memory or production traffic.
 Separately measure query plans, connected latency, WebSocket frame bytes,
 reconnects and BEAM memory for your actual dataset before expanding a rollout.
+
+For an optional **connected** browser check, run from `bench` after installing
+its Playwright browsers:
+
+```sh
+LIVE_LIFT_CATALOG_SOAK=1 npm run e2e -- e2e/paged_catalog.spec.mjs
+```
+
+One tab pins a product and changes pages 80 times. Each transition must settle
+with one ready island, 25 visible rows, no prior-page row or selection and no
+uncaught page error. It prints local click-to-ready p50/p95 (sampled on
+animation frames); it does not measure peak memory or establish a capacity
+limit for simultaneous users.

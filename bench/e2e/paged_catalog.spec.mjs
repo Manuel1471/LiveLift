@@ -21,3 +21,45 @@ test("the catalog bounds rows and page-local previews across navigation and relo
   await page.getByRole("link", {name: "First page"}).click();
   await expect(page.locator("#product-1")).toBeVisible();
 });
+
+test("one connected tab keeps a single bounded island across repeated page transitions", async ({page}) => {
+  test.skip(process.env.LIVE_LIFT_CATALOG_SOAK !== "1", "opt-in connected capacity check");
+  test.setTimeout(120_000);
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await gotoLiveLift(page, "/paged-catalog");
+  const profile = await page.evaluate(async () => {
+    const timings = [];
+    const ready = async (predicate) => {
+      const deadline = performance.now() + 5_000;
+      while (!predicate()) {
+        if (performance.now() > deadline) throw new Error("Catalog did not reach expected state");
+        await new Promise(resolve => requestAnimationFrame(resolve));
+      }
+    };
+    const roots = '[phx-hook="LiveLift"]';
+    const output = 'output[aria-label="Pinned product"]';
+    for (let i = 0; i < 80; i++) {
+      const id = i * 25 + 1;
+      document.querySelector(`#product-${id} button`).click();
+      await ready(() => document.querySelector(output)?.textContent === `Product ${id}`);
+      const start = performance.now();
+      document.querySelector("#catalog-next").click();
+      await ready(() => {
+        const hooks = document.querySelectorAll(roots);
+        return hooks.length === 1 && hooks[0].dataset.liveLiftLoad === "ready"
+          && document.querySelector(`#product-${id + 25}`)
+          && document.querySelector(output)?.textContent === "None";
+      });
+      timings.push(performance.now() - start);
+      const count = document.querySelectorAll('li[id^="product-"]').length;
+      if (count !== 25 || document.querySelector(`#product-${id}`))
+        throw new Error("Old page retained in visible DOM");
+    }
+    timings.sort((a, b) => a - b);
+    return {transitions: timings.length, visibleRows: 25, p50_ms: timings[39], p95_ms: timings[75]};
+  });
+  expect(profile.transitions).toBe(80);
+  expect(errors).toEqual([]);
+  console.log("Local connected catalog transitions (click to DOM/ready on an animation frame):", profile);
+});
