@@ -43,6 +43,31 @@ function assertSequence(value, name) {
   if (!isSafeInt(value) || value < 0) err(`Invalid LiveLift ${name}`);
 }
 
+// The attribute is a snapshot, not a queue. LiveView may strip client data-* on a patch.
+function islandStatus(hook, status) {
+  const ds = hook.el.dataset;
+  if (ds.liveLiftStatus !== status) ds.liveLiftStatus = status;
+  if (hook.islandStatus === status) return;
+  hook.islandStatus = status;
+  // Notify after the transaction, never re-entering an action before it was sent.
+  if (hook.noticeQueued || !hook.el.dispatchEvent) return;
+  hook.noticeQueued = true;
+  queueMicrotask(() => {
+    hook.noticeQueued = false;
+    const current = hook.islandStatus;
+    if (!current || current === hook.lastNotice) return;
+    hook.lastNotice = current;
+    hook.el.dispatchEvent(new CustomEvent("live-lift:status", {bubbles: true, detail: current}));
+  });
+}
+
+// This is a notice, never a request to retry. A previous instance might have committed.
+function interrupted(hook, reason) {
+  if (hook.el.dispatchEvent) queueMicrotask(() => {
+    if (hook.islandStatus) hook.el.dispatchEvent(new CustomEvent("live-lift:interrupted", {bubbles: true, detail: reason}));
+  });
+}
+
 function showStatus(element, message) {
   const status = element.ownerDocument?.createElement("output");
   if (status) {
@@ -693,13 +718,20 @@ export function createClientHook(views) {
       const ds = this.el.dataset;
       const name = ds.liveLiftModule;
       const entry = hasOwn(views, name) ? views[name] : undefined;
-      if (!entry) err(`Unknown LiveLift view: ${name}`);
+      const fallback = () => islandStatus(this, ds.liveLiftMode === "component" ? "server-only" : "unavailable");
+      if (!entry) {
+        this.loading = {};
+        fallback();
+        err(`Unknown LiveLift view: ${name}`);
+      }
       const mount = (...args) => {
         try {
           this.mountView(...args);
+          islandStatus(this, "online");
         } catch (error) {
           // Keep subsequent lifecycle callbacks off a partially mounted island.
           this.loading ??= {};
+          fallback();
           // Extensions can acquire listeners or observers before the first render.
           this.cleanups?.splice(0).forEach(cleanup => cleanup());
           throw error;
@@ -713,6 +745,7 @@ export function createClientHook(views) {
       const loading = {snapshot: ds.liveLiftState, disconnected: false};
       this.loading = loading;
       ds.liveLiftLoad = "loading";
+      islandStatus(this, "loading");
       if (!imports.has(entry)) {
         imports.set(entry, Promise.resolve().then(entry).catch((error) => {
           imports.delete(entry);
@@ -729,6 +762,7 @@ export function createClientHook(views) {
       }).catch(() => {
         if (this.loading !== loading) return;
         ds.liveLiftLoad = "error";
+        fallback();
         showStatus(this.el, "Local updates could not load. Reload.");
         const error = new Error("LiveLift view failed to load");
         if (typeof reportError === "function") reportError(error);
@@ -771,6 +805,8 @@ export function createClientHook(views) {
       const lastTextValues = new WeakMap();
       const debouncedChanges = new Map();
       let recoveryBlocked = false;
+      const reportSync = () => islandStatus(this, recoveryBlocked ? "blocked" :
+        this.offline ? "offline" : this.pending.length ? "pending" : "online");
       let disposed = false;
       const liveRoot = optimistic && el.closest?.("[data-phx-session]");
       if (optimistic) {
@@ -815,6 +851,7 @@ export function createClientHook(views) {
           const hadUnacknowledged = retry.length > 0;
           const offline = sameInstance || ds.liveLiftReconnectConflict !== "discard"
             ? this.offlineQueue : [];
+          const changed = !sameInstance && (this.pending.length > 0 || offline.length < this.offlineQueue.length);
           const now = performance.now();
           let nextSequence = (retry.at(-1)?.sequence ?? ack) + 1;
           let expired = false;
@@ -849,6 +886,9 @@ export function createClientHook(views) {
           this.reconnectPending = false;
           this.offline = false;
           this.offlineQueue = [];
+          reportSync();
+          if (replayFailed || changed || expired) interrupted(this,
+            replayFailed ? "replay-conflict" : changed ? "instance-changed" : "offline-expired");
           if (expired) showStatus(el, "Offline actions expired.");
           if (replayFailed) err("LiveLift offline replay conflict; queued actions were dropped");
           this.recoverPending();
@@ -880,6 +920,13 @@ export function createClientHook(views) {
           this.pending = nextPending;
           this.state = nextState;
           this.reconnectPending = false;
+          // Issued sequences whose replay failed are ambiguous; do not create new ones
+          // on this instance. A fresh mount/snapshot with a new instance can resume.
+          if (replayFailed) {
+            recoveryBlocked = true;
+            interrupted(this, "replay-conflict");
+          }
+          reportSync();
           if (replayFailed) {
             this.recovery = null;
             err("LiveLift replay conflict; pending actions were dropped");
@@ -968,6 +1015,7 @@ export function createClientHook(views) {
         this.nextSequence += 1;
         const pendingAction = {sequence, action: eventName, eventData, params};
         this.pending.push(pendingAction);
+        reportSync();
         if (this.recovery) this.timers?.start(eventName, sequence);
         else pushOptimistic(pendingAction);
       };
@@ -1138,6 +1186,8 @@ export function createClientHook(views) {
     },
 
     destroyed() {
+      this.islandStatus = this.lastNotice = null;
+      delete this.el.dataset.liveLiftStatus;
       if (this.loading) {
         this.loading = null;
         return;
@@ -1157,13 +1207,17 @@ export function createClientHook(views) {
         this.reconnectPending = true;
         this.offline = true;
       }
+      islandStatus(this, "offline");
     },
 
     reconnected() {
       if (this.loading) this.loading.disconnected = false;
+      else if (!this.optimistic) islandStatus(this, "online");
+      // Optimistic islands stay offline until updated() accepts an authoritative snapshot.
     },
 
     updated() {
+      if (this.islandStatus) islandStatus(this, this.islandStatus);
       if (this.loading) return;
       const ds = this.el.dataset;
       if (this.optimistic) {

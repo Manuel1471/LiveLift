@@ -1517,6 +1517,13 @@ test("applyAuthoritative recovers cleanly when pending action replay throws", ()
   assert.equal(hook.pending.length, 0);
   assert.equal(hook.recovery, null);
   assert.equal(el.countNode.textContent, "5");
+  assert.equal(el.dataset.liveLiftStatus, "blocked");
+  assert.throws(() => hook.sendOptimistic(el.controls.advance, "advance", {}), /cannot resume/);
+  hook.disconnected();
+  hook.reconnected();
+  el.dataset.liveLiftInstance = "new-server";
+  hook.updated();
+  assert.equal(el.dataset.liveLiftStatus, "online");
 });
 
 test("render tolerates selectionStart and setSelectionRange throwing InvalidStateError", async () => {
@@ -1830,4 +1837,75 @@ test("validateState formats nested array and map paths lazily on error", () => {
   assert.throws(() => mount({items: [{ok: 1}, {bad: 1.5}]}), /Unsupported LiveLift state value at state\.items\[1\]\.bad/);
   assert.throws(() => mount({items: [{num: {$live_lift_float: "NaN"}}]}), /Invalid LiveLift float at state\.items\[0\]\.num/);
   assert.throws(() => mount({items: [JSON.parse('{"__proto__":1}')]}), /Unsafe LiveLift state key at state\.items\[0\]: __proto__/);
+});
+
+test("island status observes confirmation, not clicks, renders or socket-open alone", async () => {
+  const el = element({count: 0, step: 1});
+  el.dataset.liveLiftMode = "component";
+  el.dataset.liveLiftInstance = "first";
+  const events = [];
+  el.dispatchEvent = ({type, detail}) => events.push([type, detail]);
+  const replies = [];
+  const hook = {
+    ...createClientHook({"App.Score": {
+      actions: {advance: state => ({...state, count: state.count + 1})}, template: "<output></output>",
+    }}), el,
+    pushEventTo: (_control, _action, _params, reply) => replies.push(reply),
+  };
+  const settle = () => Promise.resolve();
+  hook.mounted();
+  await settle();
+  hook.sendOptimistic(el.controls.advance, "advance", {});
+  hook.sendOptimistic(el.controls.advance, "advance", {});
+  await settle();
+  replies[0]({revision: 1, ack_seq: 1, state: {count: 1, step: 1}});
+  await settle();
+  assert.equal(el.dataset.liveLiftStatus, "pending");
+  delete el.dataset.liveLiftStatus; // LiveView merges server data-* before invoking updated.
+  hook.updated();
+  assert.equal(el.dataset.liveLiftStatus, "pending");
+  hook.disconnected();
+  await settle();
+  hook.reconnected();
+  assert.equal(el.dataset.liveLiftStatus, "offline");
+  replies[1]({revision: 2, ack_seq: 2, state: {count: 2, step: 1}});
+  assert.equal(el.dataset.liveLiftStatus, "offline");
+  el.dataset.liveLiftInstance = "second";
+  hook.updated();
+  await settle();
+  assert.equal(el.dataset.liveLiftStatus, "online");
+  assert.deepEqual(events, [
+    ["live-lift:status", "online"], ["live-lift:status", "pending"], ["live-lift:status", "offline"],
+    ["live-lift:status", "online"], ["live-lift:interrupted", "instance-changed"],
+  ]);
+  hook.sendOptimistic(el.controls.advance, "advance", {});
+  hook.destroyed();
+  await settle();
+  assert.equal(el.dataset.liveLiftStatus, undefined);
+  assert.equal(events.length, 5);
+});
+
+test("split import failure distinguishes native server fallback from a client-only island", async () => {
+  const oldReport = globalThis.reportError;
+  globalThis.reportError = () => {};
+  try {
+    for (const mode of ["component", "local"]) {
+      const el = element({count: 0});
+      el.dataset.liveLiftMode = mode;
+      el.ownerDocument = {createElement: () => ({})};
+      el.append = () => {};
+      const hook = {...createClientHook({"App.Score": async () => { throw new Error("private"); }}), el};
+      const mounting = hook.mounted();
+      assert.equal(el.dataset.liveLiftStatus, "loading");
+      await mounting;
+      const status = mode === "component" ? "server-only" : "unavailable";
+      assert.equal(el.dataset.liveLiftStatus, status);
+      delete el.dataset.liveLiftStatus;
+      hook.updated();
+      assert.equal(el.dataset.liveLiftStatus, status);
+      hook.destroyed();
+    }
+  } finally {
+    if (oldReport === undefined) delete globalThis.reportError; else globalThis.reportError = oldReport;
+  }
 });
