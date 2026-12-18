@@ -44,3 +44,28 @@ runtime and registry built from different releases or different source
 bytes. Use a local artifact that matches Hex, then regenerate and rebuild
 the assets. For copied assets, rerun the generator and deploy the rebuilt
 assets together.
+
+## Catch stale generated assets before bundling
+
+Use `--check` after restoring generated assets from a build cache or when a
+project commits them. Run it from the consuming app, with **the same environment,
+output path, generator options and dependency versions** used to create the files:
+
+```sh
+MIX_ENV=prod mix live_lift.compile --split --output assets/js/generated_views.js --check
+```
+
+A successful check exits 0. Missing, unreadable and stale outputs are listed by
+path and return a nonzero status suitable for CI; no generated asset is written.
+Run the same command without `--check` to regenerate, review or refresh the
+cache, then run your normal bundler and tests. Checking immediately after
+generating in the same step is not evidence that restored assets are current.
+
+The check compares the bytes for the active registry, its type declaration,
+source maps, every reachable split chunk, and the copied runtime and its types.
+It compiles the consumer's Elixir code normally (so Mix may update `_build`);
+it does not install dependencies, validate old digests retained for open tabs,
+or inspect the deployed bundle. With `--npm-runtime`, the npm package is
+**not** a generated output: validate its version binding with your real bundler.
+Run the check before removing private source maps. Retained assets and maps
+from older releases are not deleted; build releases in fresh output directories.

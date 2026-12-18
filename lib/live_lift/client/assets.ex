@@ -34,30 +34,23 @@ defmodule LiveLift.Client.Assets do
     end
   end
 
-  def write_runtime(nil, _binding), do: :ok
+  def runtime_files(nil, _binding), do: []
 
-  def write_runtime({destination, source}, binding) do
-    File.mkdir_p!(Path.dirname(destination))
-    File.write!(destination, source <> "\nexport {createClientHook as #{binding}};\n")
-
-    File.cp!(
-      Path.join(@runtime_directory, "client_hook.d.ts"),
-      types_path(destination)
-    )
-
-    Mix.shell().info("Copied #{Path.relative_to_cwd(destination)}")
+  def runtime_files({destination, source}, binding) do
+    [
+      {destination, [source, "\nexport {createClientHook as #{binding}};\n"]},
+      {types_path(destination), File.read!(Path.join(@runtime_directory, "client_hook.d.ts"))}
+    ]
   end
 
   def link(specifier, binding) do
     "export {#{binding} as __liveLiftRuntime} from #{Jason.encode!(specifier)};\n"
   end
 
-  def write_registry_types(output, specifier) do
-    File.write!(
-      types_path(output),
-      "import type {ViewRegistry} from #{Jason.encode!(specifier)};\n" <>
-        "export declare const views: ViewRegistry;\n"
-    )
+  def registry_types(output, specifier) do
+    {types_path(output),
+     "import type {ViewRegistry} from #{Jason.encode!(specifier)};\n" <>
+       "export declare const views: ViewRegistry;\n"}
   end
 
   defp types_path(js) do
