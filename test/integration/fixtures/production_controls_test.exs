@@ -8,7 +8,7 @@ defmodule ConsumerLiftWeb.ProductionControlsTest do
     use ConsumerLiftWeb, :live_view
 
     def mount(_params, session, socket) do
-      {:ok, assign(socket, :fixture_key, Map.get(session, "fixture_key"))}
+      {:ok, Phoenix.Component.assign(socket, :fixture_key, Map.get(session, "fixture_key"))}
     end
 
     def render(assigns) do
