@@ -291,7 +291,7 @@ defmodule LiveLift.Component do
       def render(var!(assigns)) do
         inner = super(var!(assigns))
 
-        if LiveLift.Component.enabled?(__MODULE__) do
+        if LiveLift.Component.enabled?(__MODULE__, var!(assigns)) do
           state =
             LiveLift.Component.state_and_encode!(
               var!(assigns),
@@ -343,7 +343,7 @@ defmodule LiveLift.Component do
       defoverridable handle_event: 3
 
       def handle_event(event, params, socket) do
-        if not LiveLift.Component.enabled?(__MODULE__) do
+        if not LiveLift.Component.enabled?(__MODULE__, socket.assigns) do
           LiveLift.Component.handle_disabled(event, params, socket, unquote(events), fn ->
             super(event, params, socket)
           end)
@@ -423,13 +423,13 @@ defmodule LiveLift.Component do
           defoverridable mount: 3
 
           def mount(params, session, socket) do
-            LiveLift.Component.mount_view_instance(super(params, session, socket))
+            LiveLift.Component.mount_view_instance(super(params, session, socket), __MODULE__)
           end
         end
       else
         quote do
           def mount(_params, _session, socket) do
-            LiveLift.Component.mount_view_instance({:ok, socket})
+            LiveLift.Component.mount_view_instance({:ok, socket}, __MODULE__)
           end
         end
       end
@@ -500,7 +500,7 @@ defmodule LiveLift.Component do
           defoverridable update: 2
 
           def update(assigns, socket) do
-            LiveLift.Component.sync_update(super(assigns, socket), socket, __MODULE__)
+            LiveLift.Component.sync_update(super(assigns, socket), socket, __MODULE__, assigns)
           end
         end
 
@@ -513,24 +513,24 @@ defmodule LiveLift.Component do
         quote do
           def update(assigns, socket) do
             result = {:ok, unquote(assign)}
-            LiveLift.Component.sync_update(result, socket, __MODULE__)
+            LiveLift.Component.sync_update(result, socket, __MODULE__, assigns)
           end
         end
     end
   end
 
   @doc false
-  def sync_update({:ok, %Phoenix.LiveView.Socket{} = next}, previous, module),
-    do: {:ok, sync_updated_socket(next, previous, module)}
+  def sync_update({:ok, %Phoenix.LiveView.Socket{} = next}, previous, module, incoming),
+    do: {:ok, sync_updated_socket(next, previous, module, incoming)}
 
-  def sync_update(result, _previous, _module), do: result
+  def sync_update(result, _previous, _module, _incoming), do: result
 
   @doc false
   def sync_updates(results, entries, module)
       when is_list(results) and length(results) == length(entries) do
     Enum.zip_with(results, entries, fn
-      %Phoenix.LiveView.Socket{} = next, {_assigns, previous} ->
-        sync_updated_socket(next, previous, module)
+      %Phoenix.LiveView.Socket{} = next, {incoming, previous} ->
+        sync_updated_socket(next, previous, module, incoming)
 
       other, _entry ->
         other
@@ -539,9 +539,11 @@ defmodule LiveLift.Component do
 
   def sync_updates(results, _entries, _module), do: results
 
-  defp sync_updated_socket(next, previous, module) do
+  defp sync_updated_socket(next, previous, module, incoming) do
+    next = LiveLift.Rollout.admit(next, module, incoming)
+
     cond do
-      not enabled?(module) ->
+      not enabled?(module, next.assigns) ->
         next
 
       not Map.get(previous.assigns, :__live_lift_updated, false) ->
@@ -620,19 +622,21 @@ defmodule LiveLift.Component do
   def mount_instance({:ok, socket, options}), do: {:ok, put_instance(socket), options}
 
   @doc false
-  def mount_view_instance({:ok, socket}), do: {:ok, put_view_instance(socket)}
+  def mount_view_instance({:ok, socket}, module), do: {:ok, put_view_instance(socket, module)}
 
-  def mount_view_instance({:ok, socket, options}), do: {:ok, put_view_instance(socket), options}
+  def mount_view_instance({:ok, socket, options}, module),
+    do: {:ok, put_view_instance(socket, module), options}
 
-  defp put_view_instance(socket),
+  defp put_view_instance(socket, module),
     do:
       socket
       |> put_instance()
+      |> LiveLift.Rollout.admit(module, %{})
       |> Phoenix.Component.assign(:__live_lift_dom_id, "#{socket.id}-lift")
 
   @doc false
   def sync_view_callback({:noreply, next} = result, previous, module) do
-    if enabled?(module) and changed_projection?(next, previous, module) do
+    if enabled?(module, next.assigns) and changed_projection?(next, previous, module) do
       {:noreply, advance_revision(next)}
     else
       result
@@ -720,6 +724,11 @@ defmodule LiveLift.Component do
   def enabled?(module) do
     Application.get_env(:live_lift, :enabled, true) != false and
       module not in Application.get_env(:live_lift, :disabled_components, [])
+  end
+
+  @doc false
+  def enabled?(module, assigns) do
+    enabled?(module) and LiveLift.Rollout.admitted?(assigns, module)
   end
 
   @doc false

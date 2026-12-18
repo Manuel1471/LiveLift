@@ -315,6 +315,76 @@ reconnect. The [language reference](language.md) lists the supported HEEx and El
 
 Apps that use esbuild can [load each island on demand](https://github.com/Manuel1471/LiveLift/blob/main/docs/island-loading-spike.md).
 
+## Gradual rollout (optional)
+
+Start dark on **all** release nodes with an empty map. Move only the first
+verified component to 1%, then 5%, etc., once your own metrics and rollback
+drill meet their budgets. Percentages apply to *eligible sessions*, not to
+events. A small sample will not necessarily match the percentage exactly.
+
+```elixir
+# config/runtime.exs; a map is an explicit allowlist
+config :live_lift, :rollout, %{MyAppWeb.Counter => 5}
+```
+
+Without a `:rollout` setting the existing opt-in behavior stays intact.
+With the setting present, missing modules, invalid policies, and missing
+or invalid tokens remain on ordinary Phoenix. A zero percentage always
+means server-only for **new mounts**. Removing the setting is **not a
+rollback**: it restores the original opt-in behavior on fresh mounts.
+
+Create a short random, **non-secret, non-personal** cohort token once in
+your existing protected session, before the LiveView mounts. Do not
+use email addresses, account IDs, IPs, auth tokens, client params or a new
+value on each mount. For example, from a plug after `fetch_session`:
+
+```elixir
+defp ensure_lift_cohort(conn, _) do
+  if Plug.Conn.get_session(conn, "lift_cohort") do
+    conn
+  else
+    token = Base.url_encode64(:crypto.strong_rand_bytes(16), padding: false)
+    Plug.Conn.put_session(conn, "lift_cohort", token)
+  end
+end
+```
+
+In your routed LiveView's `mount/3`, use
+`assign(socket, :live_lift_cohort, session["lift_cohort"])` for both
+the static and connected mount. Pass the assign to each child component
+you want to admit: `<.live_component module={MyAppWeb.Counter} id="count"
+live_lift_cohort={@live_lift_cohort} />`. Custom `update/2` and
+`update_many/1` need not copy this incoming assign onto the component
+socket. The key must be a binary of 1–128 bytes, even at 100%. Keep it
+out of your own markup, marked handlers, logs and metric labels. LiveLift
+does not add it to the hook payload or admission telemetry.
+
+The same module and token select the same bucket across nodes and releases;
+increasing a percentage keeps previous canaries. This is a per-component
+switch: all predicted actions belonging to one component run in the same mode.
+A live instance pins the decision at mount, so updating percentages affects
+only *new* instances. Use the emergency global or per-component switches
+above to stop prediction on existing pages; offline pages cannot receive a
+server-side switch until they reconnect. Do not use cohorts for authorization,
+payments or access control.
+
+To preview a fresh mount without mutating state or emitting telemetry:
+
+```elixir
+LiveLift.Rollout.preview(MyAppWeb.Counter, "synthetic-test-token")
+# :canary, :control, :unlisted, :missing_cohort, :invalid_policy,
+# :unmanaged (setting absent), or :disabled (emergency switch)
+```
+
+When the setting is present, `[:live_lift, :rollout, :admission]` emits
+`%{count: 1}` on first admission with only `:component`, `:reason`,
+`:mode` (`:client` or `:server`) and `:phase` (`:static` or `:connected`).
+Use connected admissions for adoption counts; don't double-count the static
+pass. A reconnect that remounts a view counts as a new admission, not a new
+person. Compare host event/error/latency metrics and actual browser
+experience before widening a pilot. This adds no remote control plane,
+cluster configuration distributor or client identifier storage.
+
 ## Compiler diagnostics
 
 If an opt-in fails, open the file and line reported by the compiler. The
