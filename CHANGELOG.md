@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Roll out native components to a stable percentage of eligible sessions on
+  the server. A policy applies on new mounts; emergency server-only switches
+  take priority on mounted clients at the next synchronized interaction.
+- Expose bounded server event counters and duration histograms in Prometheus
+  text or as a map, without recording component names, user values or URLs.
+  The optional collector stays off unless the host explicitly starts it.
+- Observe an island's synchronization status and interrupted edits without
+  guessing whether a socket reconnect or visual update confirmed a save.
+- Page an ordered catalog with a bounded server-side cursor window. Includes
+  an executable Phoenix example with ordinary links and a local capacity gate.
+- Check cached generated registries, declarations, source maps, reachable split
+  chunks and the copied runtime without rewriting them: use
+  `mix live_lift.compile --check` with the same generator options.
+
 - **Compatibility change:** require Phoenix LiveView 1.2.17 or newer in the
   1.2.x line. Upgrade a host application's earlier lock before installing this
   candidate. The library and demo now lock 1.2.18 with Phoenix 1.8.19 and

@@ -19,6 +19,8 @@ defmodule LiveLift.MixProject do
     docs/security.md
     docs/production-readiness.md
     docs/telemetry.md
+    docs/island-status.md
+    docs/bounded-catalog.md
     docs/state-inspector.md
     docs/versioned-assets.md
   )

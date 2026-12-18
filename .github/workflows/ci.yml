@@ -38,6 +38,9 @@ jobs:
           python3 scripts/check_hex_package.py "$RUNNER_TEMP/live_lift.tar"
           mix hex.build --output "$RUNNER_TEMP/live_lift-rebuild.tar"
           cmp "$RUNNER_TEMP/live_lift.tar" "$RUNNER_TEMP/live_lift-rebuild.tar"
+      - name: Reject stale generated assets from a packaged dependency
+        if: matrix.otp == '29'
+        run: sh test/integration/asset_drift.sh
       - run: mix format --check-formatted
       - run: npm ci
         working-directory: bench
@@ -67,6 +70,13 @@ jobs:
         working-directory: examples/demo
       - run: mix assets.setup
         working-directory: examples/demo
+      - name: Bound actual demo page sizes and server-render cost
+        if: matrix.otp == '29'
+        run: mix run ../../bench/catalog_capacity.exs
+        working-directory: examples/demo
+        env:
+          MIX_ENV: test
+          ERL_FLAGS: '+S 2:2'
       - name: Check the shared runtime size budget
         if: matrix.otp == '29'
         working-directory: examples/demo
@@ -114,7 +124,7 @@ jobs:
       - run: npm run e2e
         working-directory: bench
       - run: >-
-          npm run e2e -- e2e/island_loading.spec.mjs e2e/devtools.spec.mjs
+          npm run e2e -- e2e/island_loading.spec.mjs e2e/island_status.spec.mjs e2e/paged_catalog.spec.mjs e2e/devtools.spec.mjs
           e2e/local_actions.spec.mjs e2e/content_security_policy.spec.mjs
           e2e/root_navigation.spec.mjs e2e/timer_lifecycle.spec.mjs
           e2e/native_list_retention.spec.mjs e2e/browser_capabilities.spec.mjs

@@ -86,6 +86,20 @@ for publication and public verification.
 | Phoenix LiveView | The package requires `~> 1.2.17`. The compatibility workflow tests 1.2.17 and 1.2.18. Use 1.2.18 or a newer audited 1.2.x patch in production. A weekly advisory runs against `main`. |
 | Browsers | CI uses Playwright Chromium, Firefox and WebKit. See the [browser requirements](docs/production-readiness.md#browser-requirements) for the APIs required by the client runtime. |
 
+## Operating a production pilot
+
+| Need | Tool in this candidate |
+| --- | --- |
+| Enable a component for a small, stable group; return to Phoenix if needed | [Server-selected rollout and emergency switches](docs/native-livecomponent.md#gradual-rollout-optional) |
+| See server event counts and latency without recording form values | [Optional node-local Prometheus metrics](docs/telemetry.md#optional-node-metrics) |
+| Tell someone a change is awaiting confirmation, offline or interrupted | [Island synchronization status](docs/island-status.md) |
+| Avoid sending an entire catalog with every component | [Bounded cursor pages and a Phoenix demo](docs/bounded-catalog.md) |
+| Detect missing or stale generated JavaScript before bundling | [Check cached assets without rewriting them](docs/versioned-assets.md#catch-stale-generated-assets-before-bundling) |
+
+These controls are opt-in and are not proof of capacity for your deployment.
+Use the [pilot and rollback checklist](docs/production-readiness.md#upgrade-and-rollback-in-a-rolling-deployment)
+with representative host data and traffic. This source candidate is not a new Hex release.
+
 ## Go deeper
 
 - [Event flow and state ownership](docs/sync.md) traces a prediction through server confirmation.
