@@ -1,4 +1,6 @@
 [
+  {"module":"LiveLiftDemoWeb.CatalogPageComponent","event":"pin","state":{"items":[{"key":"product-1","name":"Café"}],"selected":""},"params":{"name":"Café"}},
+  {"module":"LiveLiftDemoWeb.CatalogPageComponent","event":"pin","state":{"items":[{"key":"product-26","name":"Tea"}],"selected":"Previously selected"},"params":{"name":"Tea"}},
   {"module":"LiveLiftDemo.ScoreView","event":"advance","state":{"count":10,"step":2,"tone":"regular","milestone":false,"title":"A & B \"<demo>\"","server_total":0,"saved_score":null,"sync_revision":0}},
   {"module":"LiveLiftDemo.ScoreView","event":"retreat","state":{"count":10,"step":2,"tone":"regular","milestone":false,"title":"A & B \"<demo>\"","server_total":0,"saved_score":null,"sync_revision":0}},
   {"module":"LiveLiftDemo.ScoreView","event":"reset","state":{"count":10,"step":2,"tone":"regular","milestone":false,"title":"A & B \"<demo>\"","server_total":0,"saved_score":null,"sync_revision":0}},
