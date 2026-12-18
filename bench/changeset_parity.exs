@@ -1,7 +1,7 @@
 Mix.install([
   {:ecto, "3.14.3"},
   {:phoenix_ecto, "4.7.0"},
-  {:phoenix_live_view, "1.2.15"},
+  {:phoenix_live_view, "1.2.18"},
   {:live_lift, path: Path.expand("..", __DIR__)}
 ])
 

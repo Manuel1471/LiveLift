@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Compatibility change:** require Phoenix LiveView 1.2.17 or newer in the
+  1.2.x line. Upgrade a host application's earlier lock before installing this
+  candidate. The library and demo now lock 1.2.18 with Phoenix 1.8.19 and
+  Plug 1.20.6.
 - Refresh the browser projection when an ordinary Phoenix handler returns an
   application reply or an asynchronous LiveComponent update changes visible
   state. Preserve the original reply and do not acknowledge a new client action.

@@ -40,19 +40,22 @@
 
 CI is configured for Elixir 1.18 with OTP 27 and Elixir 1.20 with OTP 29,
 using Node 22. Both stable lanes run against the repository lockfiles, which
-pin Phoenix LiveView 1.2.16. The compatibility workflow covers 1.2.0 and
-1.2.16 with both parser paths in the library tests and a fresh Phoenix app.
+pin Phoenix LiveView 1.2.18. The compatibility workflow covers 1.2.17 and
+1.2.18 with both parser paths in the library tests and a fresh Phoenix app.
 The app verifies both
 asset builds and the client/server round trip in Chromium, Firefox, and
 WebKit. A weekly advisory workflow checks LiveView `main`, records the
 upstream commit, and runs both parser paths. Push and pull request runs
 report advisories. The weekly and manual runs surface failures in Actions.
 
-The dependency requirement `~> 1.2.0` declares the LiveView 1.2.x range. For
-deployment, use a patched release in that range and check the application's
-own lockfile with `mix hex.audit`. LiveView 1.2.0 is a compatibility test
-target and is affected by published security advisories. The published
-subset uses a bounded fallback when the internal LiveView template parser
+LiveLift requires LiveView `~> 1.2.17` (at least 1.2.17, below 1.3.0).
+Use 1.2.18 or a newer audited 1.2.x patch for deployment. Versions through
+1.2.16 are affected by a [published security advisory](https://cna.erlef.org/cves/CVE-2026-134907.html)
+and are no longer CI targets. Hex listed [no advisories affecting 1.2.18](https://hex.pm/packages/phoenix_live_view/1.2.18/advisories)
+on 2026-12-17. Audit your application's resolved lockfile with
+`mix hex.audit` using Hex 2.5.1 or newer. This checks both retired packages
+and security advisories. The published subset uses a bounded
+fallback when the internal LiveView template parser
 is unavailable. On the pinned public corpus, both paths produced identical
 trees for all 158 templates that compiled in isolation. Both rejected the
 remaining templates. See the
@@ -82,8 +85,9 @@ build/test version, not a Node process required by browsers in production.
    deployment requires. Reload open pages to apply the switch immediately;
    do not wait for local-only actions to notice a server setting.
 4. For a binary rollback, redeploy the prior release **with its original
-   assets and lockfile**. On a fresh tab and one reloaded from before the
-   rollback, verify the server renders the page, a real server action
+   assets and lockfile** only if its dependencies are still safe. Otherwise
+   keep LiveLift disabled on the patched release. On a fresh tab and one
+   reloaded from before the rollback, verify the server renders the page, a real server action
    saves, and the browser requests only digests the deployment can serve.
    Keep the feature disabled until those checks and app metrics recover.
 

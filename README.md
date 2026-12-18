@@ -83,7 +83,7 @@ for publication and public verification.
 | --- | --- |
 | Elixir and OTP | The package declares Elixir `~> 1.15`. CI runs Elixir 1.18 with OTP 27 and Elixir 1.20 with OTP 29. |
 | Phoenix | The installer and consumer checks use the Phoenix 1.8 layout and the 1.8.16 generator. |
-| Phoenix LiveView | The package declares `~> 1.2.0`. The compatibility workflow tests 1.2.0 and 1.2.16. A weekly advisory runs against `main`. |
+| Phoenix LiveView | The package requires `~> 1.2.17`. The compatibility workflow tests 1.2.17 and 1.2.18. Use 1.2.18 or a newer audited 1.2.x patch in production. A weekly advisory runs against `main`. |
 | Browsers | CI uses Playwright Chromium, Firefox and WebKit. See the [browser requirements](docs/production-readiness.md#browser-requirements) for the APIs required by the client runtime. |
 
 ## Go deeper

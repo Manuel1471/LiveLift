@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        live_view: ["== 1.2.0", "== 1.2.16"]
+        live_view: ["== 1.2.17", "== 1.2.18"]
     env:
       LIVE_LIFT_LIVE_VIEW_VERSION: ${{ matrix.live_view }}
     steps:
@@ -22,7 +22,11 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci --prefix bench
-      - run: rm mix.lock && mix deps.get
+      - name: Resolve the pinned LiveView and audit its lockfile
+        run: |
+          mix deps.unlock phoenix_live_view
+          mix deps.get
+          mix hex.audit
       - name: Run the library suite with the LiveView parser
         run: mix test
       - name: Run the library suite with the fallback parser
@@ -44,7 +48,7 @@ jobs:
           LIVE_LIFT_CONSUMER_BROWSER_PORT: '4047'
         run: sh test/integration/phoenix_consumer.sh
       - name: Verify manual integration with a custom LiveSocket
-        if: matrix.live_view == '== 1.2.16'
+        if: matrix.live_view == '== 1.2.18'
         env:
           LIVE_LIFT_CONSUMER_BROWSER_PORT: '4047'
           LIVE_LIFT_INTEGRATION_MANUAL: '1'

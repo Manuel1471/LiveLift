@@ -109,7 +109,7 @@ defmodule LiveLift.MixProject do
          git: "https://github.com/phoenixframework/phoenix_live_view.git", branch: "main"}
 
       version ->
-        {:phoenix_live_view, version || "~> 1.2.0"}
+        {:phoenix_live_view, version || "~> 1.2.17"}
     end
   end
 end
