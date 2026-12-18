@@ -24,6 +24,16 @@ class ArchiveContract(unittest.TestCase):
     def test_complete_package(self):
         self.assertEqual(check(self.entries, self.root), len(self.entries))
 
+    def test_missing_locally_advertised_guide(self):
+        readme = b"[Operate](docs/operations.md#canary) and [repo](https://example.test/only.md)"
+        (self.root / "README.md").write_bytes(readme)
+        entries = [(n, readme if n == "README.md" else b) for n, b in self.entries]
+        with self.assertRaisesRegex(ValueError, "missing package files: docs/operations.md"):
+            check(entries, self.root)
+        (self.root / "docs/operations.md").write_bytes(b"Operate")
+        entries.append(("docs/operations.md", b"Operate"))
+        self.assertEqual(check(entries, self.root), len(entries))
+
     def test_missing_runtime_helper(self):
         with self.assertRaisesRegex(ValueError, "missing package files: assets/"):
             check([(n, b) for n, b in self.entries if not n.endswith("helper.js")], self.root)

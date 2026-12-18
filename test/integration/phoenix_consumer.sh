@@ -406,6 +406,14 @@ for (const event of ["inc", "preview"]) {
 NODE
     printf '%s\n' 'Verified split source maps for an ordinary handler and a timed handler.'
   fi
+  if [ -z "$registry_version" ]; then
+    # Exercise the new controls from the built package, not the maintainer checkout.
+    cp "$repo_dir/test/integration/fixtures/production_controls_test.exs" \
+      test/consumer_lift_web/live/production_controls_test.exs
+    mix test test/consumer_lift_web/live/production_controls_test.exs
+    mix live_lift.compile --check --output assets/js/generated_views.js
+    printf '%s\n' 'Verified packaged canary/control, opt-in metrics, rollback and current assets.'
+  fi
   mix assets.deploy
   if [ -n "${LIVE_LIFT_CONSUMER_BROWSER_PORT:-}" ]; then
     browser_mode=copied

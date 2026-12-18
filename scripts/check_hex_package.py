@@ -1,5 +1,6 @@
 """Verify the files actually shipped in a locally built Hex tarball; never extract it."""
 import io
+import re
 from pathlib import Path
 import sys
 import tarfile
@@ -25,6 +26,10 @@ def check(entries, root):
     # The Hex manifest deliberately enumerates individual runtime sources. Make a
     # forgotten helper fail the PR even when the checkout itself compiles fine.
     required = set(ROOT_FILES)
+    # Directly linked local guides are part of the adopter-facing contract, not
+    # just nice-to-have extras. Remote, repository-only references stay external.
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    required.update(re.findall(r"\]\((docs/[a-zA-Z0-9_-]+\.md)(?:#[^)]*)?\)", readme))
     for pattern in ["lib/**/*.ex", RUNTIME + "*.js", RUNTIME + "*.d.ts", "docs/errors/*.md"]:
         for path in root.glob(pattern):
             if not path.name.endswith(".test.js"):
